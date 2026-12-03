@@ -9,7 +9,57 @@
     <link rel="stylesheet" href="css/modais.css" />
     <link rel="stylesheet" href="css/ordens-servico.css" />
     <link rel="icon" type="image/x-icon" href="img/Favicon.ico" />
+    <link rel="stylesheet" href="css/os-impressao.css" />
     <script src="js/core/auth.js"></script>
+    <style>
+      .os-equip-vitrine {
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .os-equip-vitrine-vazio {
+        text-align: center;
+        padding: 20px 12px;
+        color: #64748b;
+      }
+      .os-equip-vitrine-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 18px;
+      }
+      .os-equip-vitrine-item {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .os-equip-vitrine-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #64748b;
+      }
+      .os-equip-vitrine-valor {
+        font-size: 0.96rem;
+        font-weight: 600;
+        color: #0f172a;
+      }
+      .os-equip-vitrine-acoes {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid #e2e8f0;
+      }
+      @media (max-width: 640px) {
+        .os-equip-vitrine-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
   </head>
   <body>
     <main class="main-content">
@@ -332,7 +382,7 @@
                 </div>
               </div>
 
-              <!-- Aba 2: Equipamento -->
+              <!-- Aba 2: Equipamento (Vitrine + Ações de Modal) -->
               <div id="aba-equipamento" class="tab-pane" style="display: none">
                 <div
                   style="
@@ -341,123 +391,59 @@
                     align-items: center;
                     gap: 10px;
                     flex-wrap: wrap;
-                    margin-bottom: 12px;
+                    margin-bottom: 14px;
                   "
                 >
-                  <h3 style="margin: 0">Dados do Equipamento</h3>
+                  <h3 style="margin: 0">Equipamento da Ordem de Serviço</h3>
                   <div style="display: flex; gap: 8px; flex-wrap: wrap">
                     <button
                       type="button"
                       id="btn-abrir-modal-equipamento"
-                      class="btn-secondary"
-                      style="padding: 6px 12px; font-size: 0.85em"
+                      class="btn-primary"
+                      style="padding: 8px 14px; font-size: 0.88em"
                     >
-                      🔍 Buscar em Lista Completa
+                      🔍 Selecionar do Parque do Cliente
                     </button>
                     <button
                       type="button"
-                      id="btn-salvar-equipamento-parque"
+                      id="btn-abrir-modal-novo-equipamento-os"
                       class="btn-secondary"
-                      style="
-                        padding: 6px 12px;
-                        font-size: 0.85em;
-                        border: 1px dashed #94a3b8;
-                        color: #334155;
-                        background: #f8fafc;
-                      "
-                      title="Salvar ou atualizar este equipamento no cadastro do cliente"
+                      style="padding: 8px 14px; font-size: 0.88em"
                     >
-                      💾 Salvar no Cadastro
+                      ➕ Novo / Editar Equipamento
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-limpar-equipamento-os"
+                      class="btn-secondary"
+                      style="padding: 8px 12px; font-size: 0.85em"
+                    >
+                      ✕ Limpar
                     </button>
                   </div>
                 </div>
 
+                <!-- Campos ocultos / técnicos mantidos para payload e compatibilidade -->
                 <input type="hidden" id="os-equipamento-id" />
+                <input type="hidden" id="os-equip-tipo" />
+                <input type="hidden" id="os-equip-fabricante" />
+                <input type="hidden" id="os-equip-modelo" />
+                <input type="hidden" id="os-equip-serie" />
+                <input type="hidden" id="os-equip-patrimonio" />
 
-                <div class="form-group" style="position: relative">
-                  <label for="os-equip-tipo">Tipo</label>
-                  <input
-                    type="text"
-                    id="os-equip-tipo"
-                    class="form-control os-equip-combo-input"
-                    autocomplete="off"
-                    placeholder="Ex: Autoclave, Lavadora Ultrassônica..."
-                  />
-                  <div
-                    id="dropdown-equip-tipo"
-                    class="os-equip-dropdown"
-                    style="display: none"
-                  ></div>
-                </div>
-
-                <div class="form-group" style="position: relative">
-                  <label for="os-equip-fabricante">Marca</label>
-                  <input
-                    type="text"
-                    id="os-equip-fabricante"
-                    class="form-control os-equip-combo-input"
-                    autocomplete="off"
-                    placeholder="Ex: Tuttnauer, Sanders, Sercon..."
-                  />
-                  <div
-                    id="dropdown-equip-fabricante"
-                    class="os-equip-dropdown"
-                    style="display: none"
-                  ></div>
-                </div>
-
-                <div class="form-group" style="position: relative">
-                  <label for="os-equip-modelo">Modelo</label>
-                  <input
-                    type="text"
-                    id="os-equip-modelo"
-                    class="form-control os-equip-combo-input"
-                    autocomplete="off"
-                    placeholder="Ex: 2540EKA, SW2000WJ..."
-                  />
-                  <div
-                    id="dropdown-equip-modelo"
-                    class="os-equip-dropdown"
-                    style="display: none"
-                  ></div>
-                </div>
-
-                <div class="form-group" style="position: relative">
-                  <label for="os-equip-serie">Nº de Série</label>
-                  <input
-                    type="text"
-                    id="os-equip-serie"
-                    class="form-control os-equip-combo-input"
-                    autocomplete="off"
-                    placeholder="Digite ou selecione o número de série..."
-                  />
-                  <div
-                    id="dropdown-equip-serie"
-                    class="os-equip-dropdown"
-                    style="display: none"
-                  ></div>
-                </div>
-
-                <div class="form-group" style="position: relative">
-                  <label for="os-equip-patrimonio">Patrimônio / TAG</label>
-                  <input
-                    type="text"
-                    id="os-equip-patrimonio"
-                    class="form-control os-equip-combo-input"
-                    autocomplete="off"
-                    placeholder="Digite ou selecione o patrimônio / TAG..."
-                  />
-                  <div
-                    id="dropdown-equip-patrimonio"
-                    class="os-equip-dropdown"
-                    style="display: none"
-                  ></div>
+                <!-- Vitrine do Equipamento -->
+                <div id="os-equipamento-vitrine" class="os-equip-vitrine">
+                  <div class="os-equip-vitrine-vazio">
+                    Nenhum equipamento selecionado para esta OS. Use
+                    <strong>Selecionar do Parque do Cliente</strong> ou
+                    <strong>Novo / Editar Equipamento</strong>.
+                  </div>
                 </div>
 
                 <div class="form-group">
-                  <label for="os-aspecto-aparencia"
-                    >Aspecto / Aparência na Recepção</label
-                  >
+                  <label for="os-aspecto-aparencia">
+                    Aspecto / Aparência na Recepção
+                  </label>
                   <input
                     type="text"
                     id="os-aspecto-aparencia"
@@ -738,6 +724,134 @@
       </section>
     </main>
 
+    <!-- Modal de Cadastro / Edição de Equipamento na OS (com rastreabilidade e deduplicação) -->
+    <div
+      id="modal-form-equipamento-os"
+      class="modal-overlay"
+      style="display: none"
+    >
+      <div class="modal-content" style="max-width: 560px">
+        <div class="modal-header">
+          <h3 id="titulo-modal-form-equip-os">
+            Equipamento no Parque do Cliente
+          </h3>
+          <button
+            type="button"
+            class="btn-close-modal"
+            id="btn-fechar-modal-form-equip-os"
+          >
+            &times;
+          </button>
+        </div>
+        <div class="modal-body">
+          <form id="form-equipamento-os">
+            <div class="form-group">
+              <label for="modal-eq-tipo">Tipo</label>
+              <input
+                type="text"
+                id="modal-eq-tipo"
+                class="form-control"
+                placeholder="Ex: Autoclave, Lavadora Ultrassônica..."
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="modal-eq-fabricante">Marca / Fabricante</label>
+              <input
+                type="text"
+                id="modal-eq-fabricante"
+                class="form-control"
+                placeholder="Ex: Tuttnauer, Sercon, Baumer..."
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="modal-eq-modelo">Modelo</label>
+              <input
+                type="text"
+                id="modal-eq-modelo"
+                class="form-control"
+                placeholder="Ex: 2540EKA, AHMC-3..."
+              />
+            </div>
+
+            <div
+              style="
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 12px;
+                margin-bottom: 6px;
+              "
+            >
+              <div class="form-group" style="margin-bottom: 0">
+                <label for="modal-eq-serie">Número de Série</label>
+                <input
+                  type="text"
+                  id="modal-eq-serie"
+                  class="form-control"
+                  placeholder="Ex: SN123456"
+                />
+              </div>
+              <div class="form-group" style="margin-bottom: 0">
+                <label for="modal-eq-patrimonio">Patrimônio / TAG</label>
+                <input
+                  type="text"
+                  id="modal-eq-patrimonio"
+                  class="form-control"
+                  placeholder="Ex: PAT-0089"
+                />
+              </div>
+            </div>
+            <small
+              style="
+                display: block;
+                margin-bottom: 14px;
+                color: #64748b;
+                font-size: 0.8rem;
+              "
+            >
+              * Obrigatório informar pelo menos <strong>Nº de Série</strong> ou
+              <strong>Patrimônio / TAG</strong> para rastreabilidade.
+            </small>
+
+            <div class="form-group">
+              <label for="modal-eq-observacoes">Observações / Aspecto</label>
+              <input
+                type="text"
+                id="modal-eq-observacoes"
+                class="form-control"
+                placeholder="Ex: Sem avarias externas..."
+              />
+            </div>
+
+            <div
+              style="
+                display: flex;
+                justify-content: flex-end;
+                gap: 10px;
+                margin-top: 18px;
+              "
+            >
+              <button
+                type="button"
+                class="btn-secondary"
+                id="btn-cancelar-modal-form-equip-os"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                class="btn-primary"
+                id="btn-submit-modal-form-equip-os"
+              >
+                Salvar Equipamento
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal de Histórico de Interações e Datas da OS -->
     <div id="modal-historico-os" class="modal-overlay" style="display: none">
       <div class="modal-content os-modal-historico">
@@ -811,6 +925,7 @@
     <div id="slot-modal-equipamento"></div>
     <div id="slot-modal-servico"></div>
     <div id="slot-modal-produto"></div>
+    <div id="slot-modal-impressao"></div>
 
     <script src="js/core/sidebar.js"></script>
     <script type="module" src="js/ordens-servico/ordens-main.js"></script>

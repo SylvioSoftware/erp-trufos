@@ -1,0 +1,347 @@
+.os-preview-modal-content {
+  max-width: 920px;
+  width: 95vw;
+}
+
+.os-preview-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.os-preview-controles {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.os-preview-controles label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.os-preview-folhas {
+  background: #e2e8f0;
+  padding: 16px;
+  border-radius: 8px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.os-folha-a4 {
+  background: #ffffff;
+  color: #0f172a;
+  width: 100%;
+  max-width: 210mm;
+  margin: 0 auto 16px auto;
+  padding: 12mm 14mm;
+  box-sizing: border-box;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.os-folha-a4:last-child {
+  margin-bottom: 0;
+}
+
+.os-doc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  gap: 12px;
+}
+
+.os-doc-titulo {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.os-doc-sub {
+  margin: 2px 0 0 0;
+  font-size: 10px;
+  color: #475569;
+}
+
+.os-doc-meta {
+  text-align: right;
+  font-size: 10.5px;
+}
+
+.os-doc-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  margin-bottom: 9px;
+}
+
+.os-doc-box {
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 7px 9px;
+  background: #ffffff;
+}
+
+.os-doc-box-titulo {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #334155;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 2px;
+}
+
+.os-doc-linha {
+  margin-bottom: 2px;
+  word-break: break-word;
+}
+
+.os-doc-linha:last-child {
+  margin-bottom: 0;
+}
+
+.os-doc-laudo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  margin-bottom: 9px;
+}
+
+.os-doc-laudo-full {
+  grid-column: 1 / -1;
+}
+
+.os-doc-texto-bloco {
+  white-space: pre-line;
+  min-height: 18px;
+}
+
+.os-doc-tabela {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+}
+
+.os-doc-tabela th,
+.os-doc-tabela td {
+  border: 1px solid #cbd5e1;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.os-doc-tabela th {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.os-doc-totais {
+  display: flex;
+  justify-content: flex-end;
+  gap: 18px;
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.os-doc-assinaturas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-top: 14px;
+  padding-top: 8px;
+}
+
+.os-doc-assinatura-linha {
+  border-top: 1px solid #334155;
+  text-align: center;
+  padding-top: 4px;
+  font-size: 10px;
+  color: #334155;
+}
+
+/* Anexo de imagens em páginas seguintes */
+.os-folha-imagens {
+  page-break-before: always;
+  break-before: page;
+}
+
+.os-imagens-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.os-imagens-grid--compacto {
+  gap: 7px;
+}
+
+.os-imagens-grid--destaque {
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.os-imagem-card-print {
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 4px;
+  background: #fff;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.os-imagem-card-print img {
+  display: block;
+  width: 100%;
+  height: 195px;
+  object-fit: cover;
+  border-radius: 2px;
+}
+
+.os-imagens-grid--compacto .os-imagem-card-print img {
+  height: 145px;
+}
+
+.os-imagens-grid--destaque .os-imagem-card-print img {
+  height: 310px;
+}
+
+/* Impressão / PDF nativo */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 7mm;
+  }
+
+  .sidebar,
+  .header-erp,
+  #os-view-lista,
+  #os-view-form,
+  .modal-overlay:not(#modal-impressao-os),
+  .modal-header,
+  .os-preview-toolbar,
+  .os-preview-footer {
+    display: none !important;
+  }
+
+  html,
+  body,
+  .main-content,
+  #modal-impressao-os {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .os-preview-modal-content {
+    display: block !important;
+    position: static !important;
+    max-width: none !important;
+    width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .modal-body,
+  .os-preview-folhas {
+    display: block !important;
+    position: static !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .os-folha-a4 {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+    font-size: 10px !important;
+    line-height: 1.28 !important;
+  }
+
+  .os-doc-header {
+    margin-bottom: 6px !important;
+    padding-bottom: 5px !important;
+  }
+
+  .os-doc-grid-2,
+  .os-doc-laudo-grid {
+    gap: 5px 10px !important;
+    margin-bottom: 6px !important;
+  }
+
+  .os-doc-box {
+    padding: 5px 7px !important;
+  }
+
+  .os-doc-tabela {
+    margin-bottom: 6px !important;
+    font-size: 9.8px !important;
+  }
+
+  .os-doc-tabela th,
+  .os-doc-tabela td {
+    padding: 3px 5px !important;
+  }
+
+  .os-doc-totais {
+    margin-bottom: 6px !important;
+    padding: 4px 8px !important;
+    font-size: 10px !important;
+  }
+
+  .os-doc-assinaturas {
+    margin-top: 10px !important;
+    padding-top: 6px !important;
+  }
+
+  .os-folha-principal {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .os-folha-principal:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .os-folha-imagens {
+    break-before: page;
+    page-break-before: always;
+  }
+}

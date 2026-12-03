@@ -27,11 +27,17 @@ const ENDPOINTS = {
   listarProdutos: `${API_BASE}/produtos-listar`,
   listarHistorico: `${API_BASE}/historico-interacoes-listar`,
   salvarHistorico: `${API_BASE}/historico-interacoes-salvar`,
+  salvarImagensOS: `${API_BASE}/os-imagens-salvar`,
+  listarImagensOS: `${API_BASE}/os-imagens-listar`,
+  excluirImagemOS: `${API_BASE}/os-imagens-excluir`,
 };
 
 async function carregarModaisHTML() {
   const modais = [
-    { slot: "slot-modal-cliente", arquivo: "ordem-servico/modal-cliente.html" },
+    {
+      slot: "slot-modal-cliente",
+      arquivo: "ordem-servico/modal-cliente.html",
+    },
     {
       slot: "slot-modal-contatos",
       arquivo: "ordem-servico/modal-contatos.html",
@@ -40,8 +46,18 @@ async function carregarModaisHTML() {
       slot: "slot-modal-equipamento",
       arquivo: "ordem-servico/modal-equipamento.html",
     },
-    { slot: "slot-modal-servico", arquivo: "ordem-servico/modal-servico.html" },
-    { slot: "slot-modal-produto", arquivo: "ordem-servico/modal-produto.html" },
+    {
+      slot: "slot-modal-servico",
+      arquivo: "ordem-servico/modal-servico.html",
+    },
+    {
+      slot: "slot-modal-produto",
+      arquivo: "ordem-servico/modal-produto.html",
+    },
+    {
+      slot: "slot-modal-impressao",
+      arquivo: "ordem-servico/modal-impressao-os.html",
+    },
   ];
 
   await Promise.all(

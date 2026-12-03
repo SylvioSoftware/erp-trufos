@@ -69,6 +69,13 @@ export function initModalEquipamento(endpointParque, onIrAbaCliente) {
         document.getElementById("os-equip-serie").value = eq.numero_serie || "";
         document.getElementById("os-equip-patrimonio").value =
           eq.patrimonio || eq.patrimonio_tag || "";
+        if (
+          eq.observacoes &&
+          !document.getElementById("os-aspecto-aparencia")?.value
+        ) {
+          document.getElementById("os-aspecto-aparencia").value =
+            eq.observacoes;
+        }
         sincronizarCamposEquipamentoOS();
         fechar();
       }),

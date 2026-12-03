@@ -3,6 +3,7 @@ import {
   salvarEquipamentoNaHierarquia,
   sincronizarCamposEquipamentoOS,
 } from "./equipamento-autocomplete.js";
+import { createOSImpressao } from "./os-impressao.js";
 
 const CAMPOS_DATA_MONITORADOS = [
   { campo: "data_agendada", rotulo: "Agendamento" },
@@ -12,6 +13,71 @@ const CAMPOS_DATA_MONITORADOS = [
   { campo: "data_validade_orcamento", rotulo: "Validade do orçamento" },
   { campo: "data_aprovacao", rotulo: "Data de aprovação" },
 ];
+
+function gerarNomeTimestampSeq(seq = 0) {
+  const agora = new Date();
+  const aa = String(agora.getFullYear()).slice(-2);
+  const mm = String(agora.getMonth() + 1).padStart(2, "0");
+  const dd = String(agora.getDate()).padStart(2, "0");
+  const hh = String(agora.getHours()).padStart(2, "0");
+  const min = String(agora.getMinutes()).padStart(2, "0");
+  const ss = String(agora.getSeconds()).padStart(2, "0");
+  const idx = String(Math.max(0, Number(seq) || 0)).padStart(2, "0");
+  return `${aa}${mm}${dd}${hh}${min}${ss}${idx}`;
+}
+
+function comprimirImagemParaDataUrl(
+  file,
+  { maxLargura = 1400, qualidade = 0.78 } = {},
+) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Falha ao ler imagem."));
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Falha ao carregar imagem."));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxLargura) {
+          height = Math.round((height * maxLargura) / width);
+          width = maxLargura;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(ev.target.result);
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", qualidade));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function lerArquivoComoDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
+    reader.onload = (ev) => resolve(ev.target.result);
+    reader.readAsDataURL(file);
+  });
+}
+
+function resolverUrlWebhook(endpoints, chaveEndpoint, rotaPadrao) {
+  if (endpoints?.[chaveEndpoint]) return endpoints[chaveEndpoint];
+  const baseUrl = endpoints?.salvarOS || "";
+  if (baseUrl.includes("/")) {
+    return `${baseUrl.slice(0, baseUrl.lastIndexOf("/"))}/${rotaPadrao}`;
+  }
+  return "";
+}
 
 export function createOSForm({
   endpoints,
@@ -23,6 +89,23 @@ export function createOSForm({
 }) {
   let imagens = [];
   let estadoInicial = null;
+  let contadorSeqArquivo = 0;
+
+  const urlSalvarImagens = resolverUrlWebhook(
+    endpoints,
+    "salvarImagensOS",
+    "os-imagens-salvar",
+  );
+  const urlListarImagens = resolverUrlWebhook(
+    endpoints,
+    "listarImagensOS",
+    "os-imagens-listar",
+  );
+  const urlExcluirImagem = resolverUrlWebhook(
+    endpoints,
+    "excluirImagemOS",
+    "os-imagens-excluir",
+  );
 
   const dataHoraAgora = () => {
     const d = new Date();
@@ -76,6 +159,11 @@ export function createOSForm({
     };
   }
 
+  function obterAbaAtivaId() {
+    const ativa = document.querySelector(".tab-btn.active");
+    return ativa?.dataset?.target || "aba-cliente";
+  }
+
   function ativarAba(targetId) {
     document
       .querySelectorAll(".tab-btn")
@@ -104,14 +192,29 @@ export function createOSForm({
       return;
     }
     box.innerHTML = imagens
-      .map(
-        (img, i) => `
+      .map((img, i) => {
+        const ehPdf =
+          img.tipo === "pdf" ||
+          img.mimeType === "application/pdf" ||
+          String(img.nome || "")
+            .toLowerCase()
+            .endsWith(".pdf");
+
+        const previa = ehPdf
+          ? `<div style="width:100%;height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f1f5f9;border-radius:6px;margin-bottom:8px;color:#334155;padding:10px;text-align:center">
+               <div style="font-size:2rem;margin-bottom:6px">📄</div>
+               <div style="font-size:0.85rem;font-weight:600;word-break:break-all">${img.nome || "Anexo.pdf"}</div>
+             </div>`
+          : `<img src="${img.dataUrl || img.url}" alt="${img.nome || "Foto OS"}" style="width:100%;height:180px;object-fit:cover;border-radius:6px;margin-bottom:8px" />`;
+
+        return `
       <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff;padding:10px">
-        <img src="${img.dataUrl || img.url}" alt="${img.nome || "Foto OS"}" style="width:100%;height:180px;object-fit:cover;border-radius:6px;margin-bottom:8px" />
+        ${previa}
+        <div style="font-size:0.78rem;color:#64748b;margin-bottom:6px;word-break:break-all">${img.nome || ""}</div>
         <input type="text" class="form-control img-leg" data-idx="${i}" value="${img.legenda || ""}" placeholder="Legenda da foto..." style="margin-bottom:8px;font-size:0.88em" />
         <button type="button" class="btn-secondary img-del" data-idx="${i}" style="width:100%;padding:6px;font-size:0.85em">🗑️ Remover</button>
-      </div>`,
-      )
+      </div>`;
+      })
       .join("");
     box.querySelectorAll(".img-leg").forEach((inp) =>
       inp.addEventListener("input", () => {
@@ -119,11 +222,72 @@ export function createOSForm({
       }),
     );
     box.querySelectorAll(".img-del").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        imagens.splice(Number(btn.dataset.idx), 1);
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.dataset.idx);
+        const item = imagens[idx];
+        if (!item) return;
+
+        if ((item.id || item.drive_file_id) && urlExcluirImagem) {
+          btn.disabled = true;
+          btn.textContent = "⏳ Excluindo...";
+          try {
+            const r = await fetch(urlExcluirImagem, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: item.id || null,
+                drive_file_id: item.drive_file_id || null,
+              }),
+            });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          } catch (errDel) {
+            console.error("Erro ao excluir imagem:", errDel);
+            alert("Não foi possível excluir a imagem no servidor/Drive.");
+            btn.disabled = false;
+            btn.textContent = "🗑️ Remover";
+            return;
+          }
+        }
+
+        imagens.splice(idx, 1);
         renderImagens();
       }),
     );
+  }
+
+  async function carregarImagensDaOS(osId) {
+    if (!osId || !urlListarImagens) return;
+    try {
+      const r = await fetch(urlListarImagens, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ os_id: Number(osId) }),
+      });
+      if (!r.ok) return;
+      const texto = await r.text();
+      if (!texto || !texto.trim()) return;
+      const parsed = JSON.parse(texto);
+      const lista = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.data)
+          ? parsed.data
+          : [];
+      if (lista.length) {
+        imagens = lista.map((item) => ({
+          id: item.id ?? null,
+          nome: item.nome || item.nome_arquivo || "",
+          tipo: item.tipo || "imagem",
+          mimeType: item.mime_type || "image/jpeg",
+          legenda: item.legenda || "",
+          drive_file_id: item.drive_file_id || "",
+          url: item.url || item.drive_url || "",
+          dataUrl: item.dataUrl || "",
+        }));
+        renderImagens();
+      }
+    } catch (errList) {
+      console.warn("Aviso ao carregar imagens da OS:", errList);
+    }
   }
 
   function limpar() {
@@ -132,6 +296,11 @@ export function createOSForm({
     document.getElementById("os-cliente-id").value = "";
     document.getElementById("os-cliente-prazo-validade").value = "30";
     document.getElementById("os-equipamento-id").value = "";
+    document.getElementById("os-equip-tipo").value = "";
+    document.getElementById("os-equip-fabricante").value = "";
+    document.getElementById("os-equip-modelo").value = "";
+    document.getElementById("os-equip-serie").value = "";
+    document.getElementById("os-equip-patrimonio").value = "";
     document.getElementById("os-status").value = "ABERTA";
 
     document.getElementById("os-data-abertura").value = dataHoraAgora();
@@ -149,13 +318,14 @@ export function createOSForm({
     document.getElementById("btn-duplicar-os").style.display = "none";
     document.getElementById("btn-encerrar-pdf-os").style.display = "none";
     imagens = [];
+    contadorSeqArquivo = 0;
     estadoInicial = capturarSnapshot({ id: null, status: "ABERTA" }, false);
     financeiro.setItens([], [], 0, 0);
     renderImagens();
     sincronizarCamposEquipamentoOS();
   }
 
-  function preencher(os, duplicar = false) {
+  async function preencher(os, duplicar = false) {
     limpar();
     if (!duplicar && os.id) {
       document.getElementById("os-id").value = os.id;
@@ -261,6 +431,10 @@ export function createOSForm({
         : [];
     renderImagens();
 
+    if (!duplicar && os.id && !imagens.length) {
+      await carregarImagensDaOS(os.id);
+    }
+
     estadoInicial = capturarSnapshot(
       {
         id: duplicar ? null : os.id,
@@ -303,6 +477,8 @@ export function createOSForm({
 
     return {
       id: document.getElementById("os-id").value || null,
+      empresa_drive: "Trufos",
+      pasta_raiz_drive: "ERP",
       status,
       data_abertura: aberturaVal || dataHoraAgora(),
       data_agendada: agendadaVal || null,
@@ -361,17 +537,13 @@ export function createOSForm({
   }
 
   async function sincronizarParqueInstalado(dados) {
-    const temEquipamento = Boolean(
-      dados.equip_tipo ||
-      dados.equip_fabricante ||
-      dados.equip_modelo ||
-      dados.equip_numero_serie ||
-      dados.equip_patrimonio,
+    const temRastreabilidade = Boolean(
+      dados.equip_numero_serie || dados.equip_patrimonio,
     );
 
     if (
       !dados.cliente_id ||
-      !temEquipamento ||
+      !temRastreabilidade ||
       !endpoints.salvarParqueInstalado
     ) {
       return;
@@ -389,6 +561,7 @@ export function createOSForm({
           salvarMarca: endpoints.salvarEquipamentoMarca,
           salvarModelo: endpoints.salvarEquipamentoModelo,
           salvarParque: endpoints.salvarParqueInstalado,
+          listarParque: endpoints.listarParqueInstalado,
         },
         dadosEquipamento: {
           id: eqIdAtual,
@@ -468,7 +641,8 @@ export function createOSForm({
     }
   }
 
-  async function salvar(gerarPdf = false) {
+  async function salvar(gerarPdf = false, voltarAoConcluir = false) {
+    const abaAntes = obterAbaAtivaId();
     const dados = payload();
     if (!dados.cliente_id && !dados.cliente_razao_social) {
       alert(
@@ -477,6 +651,15 @@ export function createOSForm({
       ativarAba("aba-cliente");
       return;
     }
+
+    const btnSalvar = document.querySelector('#form-os button[type="submit"]');
+    const txtSalvarOrig =
+      btnSalvar?.textContent || "💾 Salvar Ordem de Serviço";
+    if (btnSalvar) {
+      btnSalvar.disabled = true;
+      btnSalvar.textContent = "⏳ Salvando...";
+    }
+
     try {
       const r = await fetch(endpoints.salvarOS, {
         method: "POST",
@@ -484,10 +667,73 @@ export function createOSForm({
         body: JSON.stringify(dados),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const salvo = await r.json();
-      const idFinal = salvo?.id || salvo?.data?.id || dados.id;
+
+      const rawText = await r.text();
+      let salvo = null;
+      if (rawText && rawText.trim()) {
+        try {
+          const parsed = JSON.parse(rawText);
+          salvo = Array.isArray(parsed) ? parsed[0] : parsed?.data || parsed;
+        } catch {
+          salvo = null;
+        }
+      }
+
+      const idFinal = salvo?.id || dados.id;
+      if (idFinal) {
+        document.getElementById("os-id").value = idFinal;
+        document.getElementById("btn-duplicar-os").style.display =
+          "inline-flex";
+        document.getElementById("btn-encerrar-pdf-os").style.display =
+          "inline-flex";
+        document.getElementById("os-badge-numero").textContent =
+          `OS #${salvo?.numero_os || idFinal}`;
+      }
 
       await sincronizarParqueInstalado(dados);
+
+      const novasImagens = imagens.filter(
+        (img) => typeof img.dataUrl === "string" && img.dataUrl.includes(","),
+      );
+
+      if (idFinal && novasImagens.length && urlSalvarImagens) {
+        const rImg = await fetch(urlSalvarImagens, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...dados,
+            id: idFinal,
+            os_id: idFinal,
+            imagens: novasImagens,
+          }),
+        });
+        if (rImg.ok) {
+          const txtImg = await rImg.text();
+          if (txtImg && txtImg.trim()) {
+            try {
+              const parsedImg = JSON.parse(txtImg);
+              const salvas = Array.isArray(parsedImg)
+                ? parsedImg
+                : parsedImg?.data
+                  ? [parsedImg.data]
+                  : [parsedImg];
+              salvas.forEach((s) => {
+                if (!s || !s.nome) return;
+                const alvo = imagens.find((i) => i.nome === s.nome);
+                if (alvo) {
+                  alvo.id = s.id ?? alvo.id;
+                  alvo.drive_file_id = s.drive_file_id ?? alvo.drive_file_id;
+                  alvo.url = s.url ?? alvo.url;
+                  delete alvo.dataUrl;
+                }
+              });
+              renderImagens();
+            } catch {
+              // resposta simples sem JSON estruturado
+            }
+          }
+        }
+      }
 
       if (gerarPdf) {
         await fetch(endpoints.encerrarOS, {
@@ -499,20 +745,69 @@ export function createOSForm({
 
       await registrarEventosAutomaticos({ ...dados, id: idFinal }, gerarPdf);
 
-      alert(
-        gerarPdf
-          ? "OS concluída e enviada para geração de PDF!"
-          : "Ordem de Serviço salva com sucesso!",
+      estadoInicial = capturarSnapshot(
+        {
+          id: idFinal,
+          status: dados.status,
+          data_agendada: document.getElementById("os-data-agendada").value,
+          data_inicio_servico: document.getElementById("os-data-inicio-servico")
+            .value,
+          data_conclusao: document.getElementById("os-data-conclusao").value,
+          data_orcamento: document.getElementById("os-data-orcamento").value,
+          data_validade_orcamento: document.getElementById(
+            "os-data-validade-orcamento",
+          ).value,
+          data_aprovacao: document.getElementById("os-data-aprovacao").value,
+        },
+        false,
       );
+
       await onSalvo?.();
-      onVoltarLista?.();
+
+      if (voltarAoConcluir) {
+        alert(
+          gerarPdf
+            ? "OS concluída e enviada para geração de PDF!"
+            : "Ordem de Serviço salva com sucesso!",
+        );
+        onVoltarLista?.();
+      } else {
+        ativarAba(abaAntes);
+        if (btnSalvar) {
+          btnSalvar.textContent = "✅ Salvo!";
+          setTimeout(() => {
+            btnSalvar.textContent = txtSalvarOrig;
+          }, 1500);
+        }
+      }
     } catch (err) {
       console.error(err);
       alert("Erro ao salvar no webhook do n8n.");
+    } finally {
+      if (btnSalvar) {
+        btnSalvar.disabled = false;
+        if (btnSalvar.textContent === "⏳ Salvando...") {
+          btnSalvar.textContent = txtSalvarOrig;
+        }
+      }
     }
   }
 
+  const executarEncerramentoOS = () => {
+    if (!document.getElementById("os-data-conclusao").value) {
+      document.getElementById("os-data-conclusao").value = dataHoraAgora();
+    }
+    document.getElementById("os-status").value = "CONCLUIDA";
+    salvar(true, true);
+  };
+
+  const impressao = createOSImpressao({
+    onEncerrarOS: executarEncerramentoOS,
+  });
+
   function init() {
+    impressao.init();
+
     document
       .querySelectorAll(".tab-btn")
       .forEach((b) =>
@@ -527,7 +822,7 @@ export function createOSForm({
       ?.addEventListener("click", () => onVoltarLista?.());
     document.getElementById("form-os")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      salvar(false);
+      salvar(false, false);
     });
     document
       .getElementById("btn-duplicar-os")
@@ -540,36 +835,63 @@ export function createOSForm({
     document
       .getElementById("btn-encerrar-pdf-os")
       ?.addEventListener("click", () => {
-        if (!document.getElementById("os-data-conclusao").value) {
-          document.getElementById("os-data-conclusao").value = dataHoraAgora();
-        }
-        document.getElementById("os-status").value = "CONCLUIDA";
-        salvar(true);
+        impressao.abrir({ dados: payload(), imagens });
       });
 
-    const lerFiles = (fl) =>
-      Array.from(fl || []).forEach((f) => {
-        const rd = new FileReader();
-        rd.onload = (ev) => {
-          imagens.push({
-            nome: f.name,
-            legenda: "",
-            dataUrl: ev.target.result,
-          });
+    const processarArquivosAba5 = async (fileList) => {
+      const arquivos = Array.from(fileList || []);
+      for (const f of arquivos) {
+        const baseNome = gerarNomeTimestampSeq(contadorSeqArquivo++);
+        const ehPdf =
+          f.type === "application/pdf" ||
+          String(f.name || "")
+            .toLowerCase()
+            .endsWith(".pdf");
+
+        try {
+          if (ehPdf) {
+            const dataUrl = await lerArquivoComoDataUrl(f);
+            imagens.push({
+              nome: `${baseNome}.pdf`,
+              nomeOriginal: f.name,
+              tipo: "pdf",
+              mimeType: "application/pdf",
+              legenda: "",
+              dataUrl,
+            });
+          } else {
+            const dataUrl = await comprimirImagemParaDataUrl(f, {
+              maxLargura: 1400,
+              qualidade: 0.78,
+            });
+            imagens.push({
+              nome: `${baseNome}.jpg`,
+              nomeOriginal: f.name,
+              tipo: "imagem",
+              mimeType: "image/jpeg",
+              legenda: "",
+              dataUrl,
+            });
+          }
           renderImagens();
-        };
-        rd.readAsDataURL(f);
-      });
+        } catch (errArq) {
+          console.error("Erro ao processar arquivo da Aba 5:", errArq);
+          alert(`Não foi possível processar o arquivo "${f.name}".`);
+        }
+      }
+    };
+
     document
       .getElementById("os-input-camera")
-      ?.addEventListener("change", (e) => {
-        lerFiles(e.target.files);
+      ?.addEventListener("change", async (e) => {
+        await processarArquivosAba5(e.target.files);
         e.target.value = "";
       });
+
     document
       .getElementById("os-input-galeria")
-      ?.addEventListener("change", (e) => {
-        lerFiles(e.target.files);
+      ?.addEventListener("change", async (e) => {
+        await processarArquivosAba5(e.target.files);
         e.target.value = "";
       });
 

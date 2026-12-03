@@ -1,5 +1,24 @@
 import { padronizarTexto } from "./modais/modal-cliente.js";
 
+let renderizarVitrineRef = null;
+
+function normalizarChave(v) {
+  return String(v || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function extrairId(respJson) {
   const item = Array.isArray(respJson)
     ? respJson[0]
@@ -11,11 +30,28 @@ export async function salvarEquipamentoNaHierarquia({
   endpoints,
   dadosEquipamento,
 }) {
-  const { salvarTipo, salvarMarca, salvarModelo, salvarParque } =
-    endpoints || {};
+  const {
+    salvarTipo,
+    salvarMarca,
+    salvarModelo,
+    salvarParque,
+    listarParque,
+    listarTipos,
+    listarMarcas,
+    listarModelos,
+  } = endpoints || {};
 
   if (!salvarParque) {
     throw new Error("Endpoint de salvar parque não configurado.");
+  }
+
+  const numeroSerie = String(dadosEquipamento.numero_serie || "").trim();
+  const patrimonioTag = String(dadosEquipamento.patrimonio_tag || "").trim();
+
+  if (!numeroSerie && !patrimonioTag) {
+    throw new Error(
+      "Informe pelo menos o Número de Série ou o Patrimônio / TAG para rastreabilidade.",
+    );
   }
 
   let tipoId = dadosEquipamento.tipo_id
@@ -32,60 +68,136 @@ export async function salvarEquipamentoNaHierarquia({
   const marcaNome = padronizarTexto(dadosEquipamento.fabricante || "", "TITLE");
   const modeloNome = String(dadosEquipamento.modelo || "").trim();
 
-  // 1. Grava Tipo
-  if (!tipoId && tipoNome && salvarTipo) {
-    const rTipo = await fetch(salvarTipo, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nome: tipoNome }),
-    });
-    if (!rTipo.ok)
-      throw new Error(`Falha ao salvar tipo (HTTP ${rTipo.status})`);
-    const dTipo = await rTipo.json().catch(() => null);
-    tipoId = extrairId(dTipo);
-  }
-
-  // 2. Grava Marca
-  if (!marcaId && marcaNome && salvarMarca) {
-    const rMarca = await fetch(salvarMarca, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nome: marcaNome }),
-    });
-    if (!rMarca.ok)
-      throw new Error(`Falha ao salvar marca (HTTP ${rMarca.status})`);
-    const dMarca = await rMarca.json().catch(() => null);
-    marcaId = extrairId(dMarca);
-  }
-
-  // 3. Grava Modelo
-  if (!modeloId && modeloNome && salvarModelo) {
-    const rModelo = await fetch(salvarModelo, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tipo_id: tipoId,
-        marca_id: marcaId,
-        nome: modeloNome,
-      }),
-    });
-    if (!rModelo.ok) {
-      throw new Error(`Falha ao salvar modelo (HTTP ${rModelo.status})`);
+  // 1. Resolve ou grava Tipo
+  if (!tipoId && tipoNome) {
+    if (listarTipos) {
+      const rList = await fetch(listarTipos).catch(() => null);
+      const dList = rList?.ok ? await rList.json().catch(() => []) : [];
+      const listaTipos = Array.isArray(dList) ? dList : dList?.data || [];
+      const achado = listaTipos.find(
+        (t) => normalizarChave(t.nome) === normalizarChave(tipoNome),
+      );
+      if (achado?.id) tipoId = Number(achado.id);
     }
-    const dModelo = await rModelo.json().catch(() => null);
-    modeloId = extrairId(dModelo);
+    if (!tipoId && salvarTipo) {
+      const rTipo = await fetch(salvarTipo, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nome: tipoNome }),
+      });
+      if (!rTipo.ok)
+        throw new Error(`Falha ao salvar tipo (HTTP ${rTipo.status})`);
+      const dTipo = await rTipo.json().catch(() => null);
+      tipoId = extrairId(dTipo);
+    }
   }
 
-  // 4. Grava Parque Instalado usando o ID existente quando houver
+  // 2. Resolve ou grava Marca
+  if (!marcaId && marcaNome) {
+    if (listarMarcas) {
+      const rList = await fetch(listarMarcas).catch(() => null);
+      const dList = rList?.ok ? await rList.json().catch(() => []) : [];
+      const listaMarcas = Array.isArray(dList) ? dList : dList?.data || [];
+      const achado = listaMarcas.find(
+        (m) => normalizarChave(m.nome) === normalizarChave(marcaNome),
+      );
+      if (achado?.id) marcaId = Number(achado.id);
+    }
+    if (!marcaId && salvarMarca) {
+      const rMarca = await fetch(salvarMarca, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nome: marcaNome }),
+      });
+      if (!rMarca.ok)
+        throw new Error(`Falha ao salvar marca (HTTP ${rMarca.status})`);
+      const dMarca = await rMarca.json().catch(() => null);
+      marcaId = extrairId(dMarca);
+    }
+  }
+
+  // 3. Resolve ou grava Modelo
+  if (!modeloId && modeloNome) {
+    if (listarModelos) {
+      const rList = await fetch(listarModelos).catch(() => null);
+      const dList = rList?.ok ? await rList.json().catch(() => []) : [];
+      const listaModelos = Array.isArray(dList) ? dList : dList?.data || [];
+      const achado = listaModelos.find(
+        (m) =>
+          normalizarChave(m.nome) === normalizarChave(modeloNome) &&
+          (!tipoId || !m.tipo_id || Number(m.tipo_id) === Number(tipoId)) &&
+          (!marcaId || !m.marca_id || Number(m.marca_id) === Number(marcaId)),
+      );
+      if (achado?.id) modeloId = Number(achado.id);
+    }
+    if (!modeloId && salvarModelo) {
+      const rModelo = await fetch(salvarModelo, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tipo_id: tipoId,
+          marca_id: marcaId,
+          nome: modeloNome,
+        }),
+      });
+      if (!rModelo.ok) {
+        throw new Error(`Falha ao salvar modelo (HTTP ${rModelo.status})`);
+      }
+      const dModelo = await rModelo.json().catch(() => null);
+      modeloId = extrairId(dModelo);
+    }
+  }
+
+  // 4. Deduplicação no Parque Instalado antes de inserir novo
+  let idParqueFinal = dadosEquipamento.id ? Number(dadosEquipamento.id) : null;
+  const clienteNum = Number(dadosEquipamento.cliente_id);
+
+  if (!idParqueFinal && listarParque && clienteNum) {
+    const urlParque = `${listarParque}?cliente_id=${encodeURIComponent(clienteNum)}`;
+    const rParqueLista = await fetch(urlParque).catch(() => null);
+    if (rParqueLista?.ok) {
+      const dParqueLista = await rParqueLista.json().catch(() => []);
+      const listaParque = Array.isArray(dParqueLista)
+        ? dParqueLista
+        : dParqueLista?.data || [];
+
+      const serieChave = normalizarChave(numeroSerie);
+      const tagChave = normalizarChave(patrimonioTag);
+
+      const duplicado = listaParque.find((item) => {
+        if (!item || item.id == null) return false;
+        if (item.cliente_id && Number(item.cliente_id) !== clienteNum)
+          return false;
+        if (
+          modeloId &&
+          item.modelo_id &&
+          Number(item.modelo_id) !== Number(modeloId)
+        ) {
+          return false;
+        }
+        const itemSerie = normalizarChave(item.numero_serie || item.serie);
+        const itemTag = normalizarChave(item.patrimonio_tag || item.patrimonio);
+        if (serieChave) return itemSerie === serieChave;
+        if (tagChave) return itemTag === tagChave;
+        return false;
+      });
+
+      if (duplicado?.id) {
+        idParqueFinal = Number(duplicado.id);
+      }
+    }
+  }
+
+  // 5. Grava Parque Instalado
   const rParque = await fetch(salvarParque, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      id: dadosEquipamento.id ? Number(dadosEquipamento.id) : null,
-      cliente_id: Number(dadosEquipamento.cliente_id),
+      id: idParqueFinal,
+      cliente_id: clienteNum,
       modelo_id: modeloId,
-      numero_serie: dadosEquipamento.numero_serie || null,
-      patrimonio_tag: dadosEquipamento.patrimonio_tag || null,
+      numero_serie: numeroSerie || null,
+      patrimonio_tag: patrimonioTag || null,
       observacoes: dadosEquipamento.observacoes || null,
     }),
   });
@@ -100,44 +212,12 @@ export async function salvarEquipamentoNaHierarquia({
     tipoId,
     marcaId,
     modeloId,
-    equipamentoId:
-      extrairId(dParque) ||
-      (dadosEquipamento.id ? Number(dadosEquipamento.id) : null),
+    equipamentoId: extrairId(dParque) || idParqueFinal,
   };
 }
 
 export function sincronizarCamposEquipamentoOS() {
-  const eqId = (
-    document.getElementById("os-equipamento-id")?.value || ""
-  ).trim();
-  const temVinculo = Boolean(eqId);
-
-  const camposFixos = [
-    "os-equip-tipo",
-    "os-equip-fabricante",
-    "os-equip-modelo",
-    "os-equip-serie",
-  ];
-
-  camposFixos.forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.readOnly = temVinculo;
-    el.style.backgroundColor = temVinculo ? "#f8fafc" : "";
-    el.style.cursor = temVinculo ? "not-allowed" : "";
-    el.title = temVinculo
-      ? "Para trocar o equipamento ou alterar série/modelo, use 'Buscar em Lista Completa'."
-      : "";
-  });
-
-  // Patrimônio / TAG fica livre para ajuste rápido via OS
-  const patEl = document.getElementById("os-equip-patrimonio");
-  if (patEl) {
-    patEl.readOnly = false;
-    patEl.style.backgroundColor = "";
-    patEl.style.cursor = "";
-    patEl.title = "";
-  }
+  renderizarVitrineRef?.();
 }
 
 export function initEquipamentoAutocomplete({
@@ -149,487 +229,262 @@ export function initEquipamentoAutocomplete({
   endpointSalvarTipo,
   endpointSalvarMarca,
   endpointSalvarModelo,
-}) {
-  let cacheParque = [];
-  let cacheTipos = [];
-  let cacheMarcas = [];
-  let cacheModelos = [];
-  let ultimoClienteParque = null;
+} = {}) {
+  const vitrineEl = document.getElementById("os-equipamento-vitrine");
+  const modalFormEl = document.getElementById("modal-form-equipamento-os");
+  const formEqEl = document.getElementById("form-equipamento-os");
 
-  let selecionado = {
-    tipoId: null,
-    marcaId: null,
-    modeloId: null,
-  };
-
-  const idsDropdowns = [
-    "dropdown-equip-tipo",
-    "dropdown-equip-fabricante",
-    "dropdown-equip-modelo",
-    "dropdown-equip-serie",
-    "dropdown-equip-patrimonio",
-  ];
-
-  function normalizarChave(v) {
-    return String(v || "")
-      .trim()
-      .toLowerCase();
-  }
-
-  function limparValor(id) {
-    const el = document.getElementById(id);
-    if (el) el.value = "";
-  }
-
-  function fecharTodosDropdowns(excetoId = null) {
-    idsDropdowns.forEach((dropdownId) => {
-      if (dropdownId === excetoId) return;
-      const el = document.getElementById(dropdownId);
-      if (el) el.style.display = "none";
-    });
-  }
-
-  async function fetchListaSegura(url) {
-    if (!url) return [];
-    try {
-      const r = await fetch(url);
-      const d = r?.ok ? await r.json() : [];
-      return Array.isArray(d) ? d : d?.data || [];
-    } catch {
-      return [];
-    }
-  }
-
-  async function carregarParque(forcar = false) {
-    const cid = document.getElementById("os-cliente-id")?.value || "";
-    if (!forcar && ultimoClienteParque === cid && cacheParque.length) {
-      return cacheParque;
-    }
-    const url = cid
-      ? `${endpointListar}?cliente_id=${encodeURIComponent(cid)}`
-      : endpointListar;
-    cacheParque = await fetchListaSegura(url);
-    ultimoClienteParque = cid;
-    return cacheParque;
-  }
-
-  async function carregarCatalogosAuxiliares(forcar = false) {
-    if (endpointTipos && (forcar || !cacheTipos.length)) {
-      cacheTipos = await fetchListaSegura(endpointTipos);
-    }
-    if (endpointMarcas && (forcar || !cacheMarcas.length)) {
-      cacheMarcas = await fetchListaSegura(endpointMarcas);
-    }
-    if (endpointModelos && (forcar || !cacheModelos.length)) {
-      cacheModelos = await fetchListaSegura(endpointModelos);
-    }
-  }
-
-  function podeAbrirCampo(campoKey) {
-    const temVinculo = Boolean(
-      (document.getElementById("os-equipamento-id")?.value || "").trim(),
-    );
-    // Quando já existe equipamento vinculado, apenas Patrimônio / TAG pode ser alterado via OS
-    if (temVinculo && campoKey !== "patrimonio") return false;
-
-    const tipoVal = (
-      document.getElementById("os-equip-tipo")?.value || ""
-    ).trim();
-    const marcaVal = (
-      document.getElementById("os-equip-fabricante")?.value || ""
-    ).trim();
-    const modeloVal = (
-      document.getElementById("os-equip-modelo")?.value || ""
-    ).trim();
-
-    if (campoKey === "tipo") return true;
-    if (campoKey === "marca") return Boolean(tipoVal);
-    if (campoKey === "modelo") return Boolean(tipoVal && marcaVal);
-    if (campoKey === "serie" || campoKey === "patrimonio") {
-      return Boolean(tipoVal && marcaVal && modeloVal);
-    }
-    return false;
-  }
-
-  async function obterOpcoesCampo(campoKey, termo) {
-    await carregarCatalogosAuxiliares();
-    const parque = await carregarParque();
-    const t = normalizarChave(termo);
-
-    const vistos = new Set();
-    const itens = [];
-
-    const adicionar = (valor, sub = "", meta = {}) => {
-      const limpo = String(valor || "").trim();
-      if (!limpo) return;
-      const chave = normalizarChave(limpo);
-      if (vistos.has(chave)) return;
-      if (t && !chave.includes(t) && !normalizarChave(sub).includes(t)) return;
-      vistos.add(chave);
-      itens.push({ valor: limpo, sub, meta });
+  function lerEstadoAtual() {
+    return {
+      equipamentoId: (
+        document.getElementById("os-equipamento-id")?.value || ""
+      ).trim(),
+      tipo: (document.getElementById("os-equip-tipo")?.value || "").trim(),
+      fabricante: (
+        document.getElementById("os-equip-fabricante")?.value || ""
+      ).trim(),
+      modelo: (document.getElementById("os-equip-modelo")?.value || "").trim(),
+      serie: (document.getElementById("os-equip-serie")?.value || "").trim(),
+      patrimonio: (
+        document.getElementById("os-equip-patrimonio")?.value || ""
+      ).trim(),
+      aspecto: (
+        document.getElementById("os-aspecto-aparencia")?.value || ""
+      ).trim(),
     };
-
-    if (campoKey === "tipo") {
-      if (cacheTipos.length) {
-        cacheTipos.forEach((row) =>
-          adicionar(row.nome || row.tipo || "", "", { tipoId: row.id ?? null }),
-        );
-      } else {
-        parque.forEach((eq) =>
-          adicionar(eq.tipo_nome || eq.tipo || "", "", {
-            tipoId: eq.tipo_id ?? null,
-          }),
-        );
-      }
-      return itens;
-    }
-
-    if (campoKey === "marca") {
-      if (cacheMarcas.length) {
-        cacheMarcas.forEach((row) =>
-          adicionar(row.nome || row.fabricante || row.marca || "", "", {
-            marcaId: row.id ?? null,
-          }),
-        );
-      } else {
-        parque.forEach((eq) =>
-          adicionar(eq.marca_nome || eq.fabricante || "", "", {
-            marcaId: eq.marca_id ?? null,
-          }),
-        );
-      }
-      return itens;
-    }
-
-    if (campoKey === "modelo") {
-      if (cacheModelos.length) {
-        cacheModelos
-          .filter((m) => {
-            const matchTipo =
-              !selecionado.tipoId ||
-              !m.tipo_id ||
-              String(m.tipo_id) === String(selecionado.tipoId);
-            const matchMarca =
-              !selecionado.marcaId ||
-              !m.marca_id ||
-              String(m.marca_id) === String(selecionado.marcaId);
-            return matchTipo && matchMarca;
-          })
-          .forEach((m) =>
-            adicionar(m.nome || m.modelo || "", "", {
-              modeloId: m.id ?? null,
-            }),
-          );
-      }
-
-      parque.forEach((eq) => {
-        const matchTipo =
-          !selecionado.tipoId ||
-          !eq.tipo_id ||
-          String(eq.tipo_id) === String(selecionado.tipoId);
-        const matchMarca =
-          !selecionado.marcaId ||
-          !eq.marca_id ||
-          String(eq.marca_id) === String(selecionado.marcaId);
-        if (matchTipo && matchMarca) {
-          adicionar(eq.modelo_nome || eq.modelo || "", "", {
-            modeloId: eq.modelo_id ?? null,
-          });
-        }
-      });
-      return itens;
-    }
-
-    if (campoKey === "serie" || campoKey === "patrimonio") {
-      const modeloAtualChave = normalizarChave(
-        document.getElementById("os-equip-modelo")?.value || "",
-      );
-      const cidAtual = document.getElementById("os-cliente-id")?.value || "";
-
-      const filtrados = parque.filter((eq) => {
-        const eqModeloId = eq.modelo_id;
-        const eqModeloNome = normalizarChave(eq.modelo_nome || eq.modelo || "");
-        const matchModelo = selecionado.modeloId
-          ? String(eqModeloId) === String(selecionado.modeloId) ||
-            eqModeloNome === modeloAtualChave
-          : !modeloAtualChave || eqModeloNome === modeloAtualChave;
-
-        const matchCliente =
-          !cidAtual ||
-          !eq.cliente_id ||
-          String(eq.cliente_id) === String(cidAtual);
-
-        return matchModelo && matchCliente;
-      });
-
-      filtrados.forEach((eq) => {
-        if (campoKey === "serie") {
-          adicionar(
-            eq.numero_serie || eq.serie || "",
-            eq.patrimonio || eq.patrimonio_tag
-              ? `TAG: ${eq.patrimonio || eq.patrimonio_tag}`
-              : "",
-            { equipamentoId: eq.id ?? null, modeloId: eq.modelo_id ?? null },
-          );
-        } else {
-          adicionar(
-            eq.patrimonio || eq.patrimonio_tag || "",
-            eq.numero_serie || eq.serie
-              ? `Série: ${eq.numero_serie || eq.serie}`
-              : "",
-            { equipamentoId: eq.id ?? null, modeloId: eq.modelo_id ?? null },
-          );
-        }
-      });
-
-      return itens;
-    }
-
-    return itens;
   }
 
-  function aplicarEscolhaNoCampo(campoKey, inputId, item) {
-    const input = document.getElementById(inputId);
-    if (!input) return;
-
-    const deveTitleCase = campoKey === "tipo" || campoKey === "marca";
-    input.value = deveTitleCase
-      ? padronizarTexto(item.valor, "TITLE")
-      : String(item.valor || "").trim();
-
-    if (campoKey === "tipo") {
-      selecionado.tipoId = item.meta?.tipoId ?? null;
-      selecionado.marcaId = null;
-      selecionado.modeloId = null;
-      limparValor("os-equip-fabricante");
-      limparValor("os-equip-modelo");
-      limparValor("os-equip-serie");
-      limparValor("os-equip-patrimonio");
-      limparValor("os-equipamento-id");
-    } else if (campoKey === "marca") {
-      selecionado.marcaId = item.meta?.marcaId ?? null;
-      selecionado.modeloId = null;
-      limparValor("os-equip-modelo");
-      limparValor("os-equip-serie");
-      limparValor("os-equip-patrimonio");
-      limparValor("os-equipamento-id");
-    } else if (campoKey === "modelo") {
-      selecionado.modeloId = item.meta?.modeloId ?? null;
-      limparValor("os-equip-serie");
-      limparValor("os-equip-patrimonio");
-      limparValor("os-equipamento-id");
-    } else if (
-      (campoKey === "serie" || campoKey === "patrimonio") &&
-      item.meta?.equipamentoId
-    ) {
-      document.getElementById("os-equipamento-id").value =
-        item.meta.equipamentoId;
-    }
-
-    sincronizarCamposEquipamentoOS();
-    fecharTodosDropdowns();
-  }
-
-  async function renderDropdown(campoKey, inputId, dropdownId) {
-    if (!podeAbrirCampo(campoKey)) {
-      fecharTodosDropdowns();
-      return;
-    }
-
-    const input = document.getElementById(inputId);
-    const drop = document.getElementById(dropdownId);
-    if (!input || !drop) return;
-
-    const opcoes = await obterOpcoesCampo(campoKey, input.value);
-
-    if (!opcoes.length) {
-      drop.innerHTML = `<div class="os-equip-dropdown-vazio">Nenhuma opção encontrada. Você pode digitar livremente.</div>`;
-      drop.style.display = "block";
-      return;
-    }
-
-    drop.innerHTML = opcoes
-      .map(
-        (item, idx) => `
-        <div class="os-equip-dropdown-item" data-idx="${idx}">
-          <span>${item.valor}</span>
-          ${item.sub ? `<span class="os-equip-dropdown-sub">${item.sub}</span>` : ""}
-        </div>
-      `,
-      )
-      .join("");
-
-    drop.querySelectorAll(".os-equip-dropdown-item").forEach((el) => {
-      el.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        const escolhido = opcoes[Number(el.dataset.idx)];
-        if (escolhido) {
-          aplicarEscolhaNoCampo(campoKey, inputId, escolhido);
-        }
-      });
-    });
-
-    drop.style.display = "block";
-  }
-
-  const configuracaoCampos = [
-    {
-      key: "tipo",
-      inputId: "os-equip-tipo",
-      dropdownId: "dropdown-equip-tipo",
-    },
-    {
-      key: "marca",
-      inputId: "os-equip-fabricante",
-      dropdownId: "dropdown-equip-fabricante",
-    },
-    {
-      key: "modelo",
-      inputId: "os-equip-modelo",
-      dropdownId: "dropdown-equip-modelo",
-    },
-    {
-      key: "serie",
-      inputId: "os-equip-serie",
-      dropdownId: "dropdown-equip-serie",
-    },
-    {
-      key: "patrimonio",
-      inputId: "os-equip-patrimonio",
-      dropdownId: "dropdown-equip-patrimonio",
-    },
-  ];
-
-  configuracaoCampos.forEach(({ key, inputId, dropdownId }) => {
-    const input = document.getElementById(inputId);
-    if (!input) return;
-
-    input.addEventListener("focus", () => {
-      fecharTodosDropdowns(dropdownId);
-      renderDropdown(key, inputId, dropdownId);
-    });
-
-    input.addEventListener("click", () => {
-      fecharTodosDropdowns(dropdownId);
-      renderDropdown(key, inputId, dropdownId);
-    });
-
-    input.addEventListener("input", () => {
-      if (key === "tipo") {
-        selecionado.tipoId = null;
-        selecionado.marcaId = null;
-        selecionado.modeloId = null;
-        limparValor("os-equipamento-id");
-      } else if (key === "marca") {
-        selecionado.marcaId = null;
-        selecionado.modeloId = null;
-        limparValor("os-equipamento-id");
-      } else if (key === "modelo") {
-        selecionado.modeloId = null;
-        limparValor("os-equipamento-id");
-      } else if (key === "serie") {
-        limparValor("os-equipamento-id");
-      }
-      renderDropdown(key, inputId, dropdownId);
-    });
-  });
-
-  document.addEventListener("click", (e) => {
-    const clicouEmCombo = e.target.closest(
-      ".os-equip-combo-input, .os-equip-dropdown",
+  function renderVitrine() {
+    if (!vitrineEl) return;
+    const eq = lerEstadoAtual();
+    const temDados = Boolean(
+      eq.equipamentoId ||
+      eq.tipo ||
+      eq.fabricante ||
+      eq.modelo ||
+      eq.serie ||
+      eq.patrimonio,
     );
-    if (!clicouEmCombo) {
-      fecharTodosDropdowns();
+
+    if (!temDados) {
+      vitrineEl.innerHTML = `
+        <div class="os-equip-vitrine-vazio">
+          Nenhum equipamento selecionado para esta OS. Use
+          <strong>Selecionar do Parque do Cliente</strong> ou
+          <strong>Novo / Editar Equipamento</strong>.
+        </div>
+      `;
+      return;
     }
+
+    const vinculoBadge = eq.equipamentoId
+      ? `<span style="background:#dcfce7;color:#166534;padding:3px 9px;border-radius:999px;font-size:0.78rem;font-weight:700;">Vinculado ao Parque #${escapeHtml(eq.equipamentoId)}</span>`
+      : `<span style="background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:999px;font-size:0.78rem;font-weight:700;">Não vinculado ao parque ainda</span>`;
+
+    vitrineEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <strong style="color:#0f172a;font-size:1rem;">
+          ${escapeHtml([eq.tipo, eq.fabricante].filter(Boolean).join(" • ") || "Equipamento")}
+        </strong>
+        ${vinculoBadge}
+      </div>
+      <div class="os-equip-vitrine-grid">
+        <div class="os-equip-vitrine-item">
+          <span class="os-equip-vitrine-label">Tipo</span>
+          <span class="os-equip-vitrine-valor">${escapeHtml(eq.tipo || "—")}</span>
+        </div>
+        <div class="os-equip-vitrine-item">
+          <span class="os-equip-vitrine-label">Marca / Fabricante</span>
+          <span class="os-equip-vitrine-valor">${escapeHtml(eq.fabricante || "—")}</span>
+        </div>
+        <div class="os-equip-vitrine-item">
+          <span class="os-equip-vitrine-label">Modelo</span>
+          <span class="os-equip-vitrine-valor">${escapeHtml(eq.modelo || "—")}</span>
+        </div>
+        <div class="os-equip-vitrine-item">
+          <span class="os-equip-vitrine-label">Número de Série</span>
+          <span class="os-equip-vitrine-valor">${escapeHtml(eq.serie || "—")}</span>
+        </div>
+        <div class="os-equip-vitrine-item">
+          <span class="os-equip-vitrine-label">Patrimônio / TAG</span>
+          <span class="os-equip-vitrine-valor">${escapeHtml(eq.patrimonio || "—")}</span>
+        </div>
+        <div class="os-equip-vitrine-item">
+          <span class="os-equip-vitrine-label">Aspecto / Observações</span>
+          <span class="os-equip-vitrine-valor">${escapeHtml(eq.aspecto || "—")}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  renderizarVitrineRef = renderVitrine;
+
+  function abrirModalFormEquipamento() {
+    const clienteId = (
+      document.getElementById("os-cliente-id")?.value || ""
+    ).trim();
+    if (!clienteId) {
+      alert("Selecione primeiro o cliente na Aba 1.");
+      document.querySelector('.tab-btn[data-target="aba-cliente"]')?.click();
+      return;
+    }
+
+    const eq = lerEstadoAtual();
+    const tituloEl = document.getElementById("titulo-modal-form-equip-os");
+    if (tituloEl) {
+      tituloEl.textContent = eq.equipamentoId
+        ? `Editar Equipamento do Parque (#${eq.equipamentoId})`
+        : "Novo Equipamento no Parque do Cliente";
+    }
+
+    document.getElementById("modal-eq-tipo").value = eq.tipo;
+    document.getElementById("modal-eq-fabricante").value = eq.fabricante;
+    document.getElementById("modal-eq-modelo").value = eq.modelo;
+    document.getElementById("modal-eq-serie").value = eq.serie;
+    document.getElementById("modal-eq-patrimonio").value = eq.patrimonio;
+    document.getElementById("modal-eq-observacoes").value = eq.aspecto;
+
+    if (modalFormEl) modalFormEl.style.display = "flex";
+    document.getElementById("modal-eq-tipo")?.focus();
+  }
+
+  function fecharModalFormEquipamento() {
+    if (modalFormEl) modalFormEl.style.display = "none";
+  }
+
+  function limparEquipamentoOS() {
+    document.getElementById("os-equipamento-id").value = "";
+    document.getElementById("os-equip-tipo").value = "";
+    document.getElementById("os-equip-fabricante").value = "";
+    document.getElementById("os-equip-modelo").value = "";
+    document.getElementById("os-equip-serie").value = "";
+    document.getElementById("os-equip-patrimonio").value = "";
+    renderVitrine();
+  }
+
+  document
+    .getElementById("btn-abrir-modal-novo-equipamento-os")
+    ?.addEventListener("click", abrirModalFormEquipamento);
+
+  document
+    .getElementById("btn-fechar-modal-form-equip-os")
+    ?.addEventListener("click", fecharModalFormEquipamento);
+
+  document
+    .getElementById("btn-cancelar-modal-form-equip-os")
+    ?.addEventListener("click", fecharModalFormEquipamento);
+
+  modalFormEl?.addEventListener("click", (e) => {
+    if (e.target === modalFormEl) fecharModalFormEquipamento();
   });
 
   document
-    .getElementById("btn-salvar-equipamento-parque")
-    ?.addEventListener("click", async () => {
-      const clienteId = document.getElementById("os-cliente-id")?.value;
-      const eqIdAtual = (
-        document.getElementById("os-equipamento-id")?.value || ""
-      ).trim();
-      const tipo = padronizarTexto(
-        document.getElementById("os-equip-tipo")?.value || "",
-        "TITLE",
+    .getElementById("btn-limpar-equipamento-os")
+    ?.addEventListener("click", limparEquipamentoOS);
+
+  document
+    .getElementById("os-aspecto-aparencia")
+    ?.addEventListener("input", renderVitrine);
+
+  formEqEl?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const clienteId = Number(document.getElementById("os-cliente-id")?.value);
+    if (!clienteId) {
+      alert("Selecione um cliente na Aba 1 antes de salvar o equipamento.");
+      return;
+    }
+
+    const eqAtualId = (
+      document.getElementById("os-equipamento-id")?.value || ""
+    ).trim();
+    const tipo = padronizarTexto(
+      document.getElementById("modal-eq-tipo")?.value || "",
+      "TITLE",
+    );
+    const fabricante = padronizarTexto(
+      document.getElementById("modal-eq-fabricante")?.value || "",
+      "TITLE",
+    );
+    const modelo = (
+      document.getElementById("modal-eq-modelo")?.value || ""
+    ).trim();
+    const serie = (
+      document.getElementById("modal-eq-serie")?.value || ""
+    ).trim();
+    const patrimonio = (
+      document.getElementById("modal-eq-patrimonio")?.value || ""
+    ).trim();
+    const observacoes = (
+      document.getElementById("modal-eq-observacoes")?.value || ""
+    ).trim();
+
+    if (!serie && !patrimonio) {
+      alert(
+        "Informe pelo menos o Número de Série ou o Patrimônio / TAG para rastreabilidade.",
       );
-      const fabricante = padronizarTexto(
-        document.getElementById("os-equip-fabricante")?.value || "",
-        "TITLE",
+      document.getElementById("modal-eq-serie")?.focus();
+      return;
+    }
+
+    const btnSubmit = document.getElementById("btn-submit-modal-form-equip-os");
+    const txtOriginal = btnSubmit?.textContent || "Salvar Equipamento";
+    if (btnSubmit) {
+      btnSubmit.disabled = true;
+      btnSubmit.textContent = "⏳ Salvando...";
+    }
+
+    try {
+      const res = await salvarEquipamentoNaHierarquia({
+        endpoints: {
+          salvarTipo: endpointSalvarTipo,
+          salvarMarca: endpointSalvarMarca,
+          salvarModelo: endpointSalvarModelo,
+          salvarParque: endpointSalvar,
+          listarParque: endpointListar,
+          listarTipos: endpointTipos,
+          listarMarcas: endpointMarcas,
+          listarModelos: endpointModelos,
+        },
+        dadosEquipamento: {
+          id: eqAtualId || null,
+          cliente_id: clienteId,
+          tipo,
+          fabricante,
+          modelo,
+          numero_serie: serie || null,
+          patrimonio_tag: patrimonio || null,
+          observacoes: observacoes || null,
+        },
+      });
+
+      if (res?.equipamentoId) {
+        document.getElementById("os-equipamento-id").value = res.equipamentoId;
+      }
+      document.getElementById("os-equip-tipo").value = tipo;
+      document.getElementById("os-equip-fabricante").value = fabricante;
+      document.getElementById("os-equip-modelo").value = modelo;
+      document.getElementById("os-equip-serie").value = serie;
+      document.getElementById("os-equip-patrimonio").value = patrimonio;
+      if (observacoes) {
+        document.getElementById("os-aspecto-aparencia").value = observacoes;
+      }
+
+      renderVitrine();
+      fecharModalFormEquipamento();
+    } catch (err) {
+      console.error(err);
+      alert(
+        err?.message ||
+          "Não foi possível salvar o equipamento no parque do cliente.",
       );
-      const modelo = (
-        document.getElementById("os-equip-modelo")?.value || ""
-      ).trim();
-      const numeroSerie = (
-        document.getElementById("os-equip-serie")?.value || ""
-      ).trim();
-      const patrimonioTag = (
-        document.getElementById("os-equip-patrimonio")?.value || ""
-      ).trim();
-
-      if (!clienteId) {
-        alert("Selecione um cliente na Aba 1 antes de salvar no cadastro.");
-        return;
+    } finally {
+      if (btnSubmit) {
+        btnSubmit.disabled = false;
+        btnSubmit.textContent = txtOriginal;
       }
-      if (!tipo && !modelo && !numeroSerie && !patrimonioTag) {
-        alert("Preencha ao menos Tipo, Modelo, Nº de Série ou Patrimônio.");
-        return;
-      }
+    }
+  });
 
-      const btn = document.getElementById("btn-salvar-equipamento-parque");
-      const textoOriginal = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = "⏳ Salvando...";
-
-      try {
-        const res = await salvarEquipamentoNaHierarquia({
-          endpoints: {
-            salvarTipo: endpointSalvarTipo,
-            salvarMarca: endpointSalvarMarca,
-            salvarModelo: endpointSalvarModelo,
-            salvarParque: endpointSalvar,
-          },
-          dadosEquipamento: {
-            id: eqIdAtual || null,
-            cliente_id: Number(clienteId),
-            tipo_id: selecionado.tipoId,
-            marca_id: selecionado.marcaId,
-            modelo_id: selecionado.modeloId,
-            tipo,
-            fabricante,
-            modelo,
-            numero_serie: numeroSerie || null,
-            patrimonio_tag: patrimonioTag || null,
-            observacoes: padronizarTexto(
-              document.getElementById("os-aspecto-aparencia")?.value || "",
-              "TITLE",
-            ),
-          },
-        });
-
-        selecionado.tipoId = res.tipoId;
-        selecionado.marcaId = res.marcaId;
-        selecionado.modeloId = res.modeloId;
-        if (res.equipamentoId) {
-          document.getElementById("os-equipamento-id").value =
-            res.equipamentoId;
-        }
-
-        sincronizarCamposEquipamentoOS();
-        await Promise.all([
-          carregarCatalogosAuxiliares(true),
-          carregarParque(true),
-        ]);
-        alert("Equipamento salvo/atualizado no cadastro do cliente!");
-      } catch (err) {
-        console.error(err);
-        alert("Não foi possível salvar o equipamento no servidor.");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = textoOriginal;
-      }
-    });
-
-  sincronizarCamposEquipamentoOS();
+  renderVitrine();
 }
