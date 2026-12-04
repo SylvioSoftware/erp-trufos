@@ -42,7 +42,6 @@ function comprimirImagemParaDataUrl(
           height = Math.round((height * maxLargura) / width);
           width = maxLargura;
         }
-
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
@@ -51,7 +50,6 @@ function comprimirImagemParaDataUrl(
           resolve(ev.target.result);
           return;
         }
-
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL("image/jpeg", qualidade));
       };
@@ -70,6 +68,29 @@ function lerArquivoComoDataUrl(file) {
   });
 }
 
+function dataUrlParaBlob(dataUrl) {
+  const partes = String(dataUrl || "").split(",");
+  if (partes.length < 2) throw new Error("DataURL inválido.");
+  const mime =
+    partes[0].match(/data:([^;]+);base64/i)?.[1] || "application/octet-stream";
+  const binStr = atob(partes[1]);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function dispararDownloadLink(href, nomeArq, revogarUrl = false) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = nomeArq;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  if (revogarUrl) setTimeout(() => URL.revokeObjectURL(href), 4000);
+}
+
 function resolverUrlWebhook(endpoints, chaveEndpoint, rotaPadrao) {
   if (endpoints?.[chaveEndpoint]) return endpoints[chaveEndpoint];
   const baseUrl = endpoints?.salvarOS || "";
@@ -77,6 +98,32 @@ function resolverUrlWebhook(endpoints, chaveEndpoint, rotaPadrao) {
     return `${baseUrl.slice(0, baseUrl.lastIndexOf("/"))}/${rotaPadrao}`;
   }
   return "";
+}
+
+function escaparAttr(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function isPdfMidia(img) {
+  return (
+    img?.tipo === "pdf" ||
+    img?.mimeType === "application/pdf" ||
+    img?.mime_type === "application/pdf" ||
+    String(img?.nome || "")
+      .toLowerCase()
+      .endsWith(".pdf")
+  );
+}
+
+function formatarRevisaoExibicao(rev) {
+  if (typeof rev === "string" && /^rev\d+$/i.test(rev.trim())) {
+    return rev.trim().toLowerCase();
+  }
+  return `rev${String(Math.max(0, Number(rev) || 0)).padStart(2, "0")}`;
 }
 
 export function createOSForm({
@@ -88,8 +135,11 @@ export function createOSForm({
   onSalvo,
 }) {
   let imagens = [];
+  let documentosGerados = [];
   let estadoInicial = null;
   let contadorSeqArquivo = 0;
+  let tokenCarregamentoImagens = 0;
+  let tokenCarregamentoDocumentos = 0;
 
   const urlSalvarImagens = resolverUrlWebhook(
     endpoints,
@@ -106,6 +156,26 @@ export function createOSForm({
     "excluirImagemOS",
     "os-imagens-excluir",
   );
+  const urlVerImagemBase = resolverUrlWebhook(
+    endpoints,
+    "verImagemOS",
+    "os-imagem-ver",
+  );
+  const urlListarDocumentos = resolverUrlWebhook(
+    endpoints,
+    "listarDocumentosOS",
+    "os-documentos-listar",
+  );
+  const urlGerarDocumento = resolverUrlWebhook(
+    endpoints,
+    "gerarDocumentoOS",
+    "os-documento-gerar",
+  );
+  const urlEnviarDocumento = resolverUrlWebhook(
+    endpoints,
+    "enviarDocumentoOS",
+    "os-documento-enviar",
+  );
 
   const dataHoraAgora = () => {
     const d = new Date();
@@ -117,9 +187,7 @@ export function createOSForm({
   function toDatetimeLocal(val) {
     if (!val) return "";
     const str = String(val).trim();
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) {
-      return str.slice(0, 16);
-    }
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(str)) return str.slice(0, 16);
     const parsed = new Date(str);
     if (Number.isNaN(parsed.getTime())) return str.slice(0, 16);
     return new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60000)
@@ -160,8 +228,10 @@ export function createOSForm({
   }
 
   function obterAbaAtivaId() {
-    const ativa = document.querySelector(".tab-btn.active");
-    return ativa?.dataset?.target || "aba-cliente";
+    return (
+      document.querySelector(".tab-btn.active")?.dataset?.target ||
+      "aba-cliente"
+    );
   }
 
   function ativarAba(targetId) {
@@ -185,37 +255,211 @@ export function createOSForm({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function obterSrcMidia(img) {
+    return String(img?.dataUrl || img?.url || "").trim();
+  }
+
+  function nomePadraoMidia(img) {
+    return (
+      img?.nome ||
+      (isPdfMidia(img) ? "anexo.pdf" : `foto_${img?.id || "os"}.jpg`)
+    );
+  }
+
+  async function obterBlobMidia(img) {
+    const src = obterSrcMidia(img);
+    if (!src) throw new Error("URL ou conteúdo da mídia não disponível.");
+    if (src.startsWith("data:")) return dataUrlParaBlob(src);
+    const resp = await fetch(src, { mode: "cors" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.blob();
+  }
+
+  async function rodarAcaoBotao(btnEl, textoTemporario, fn) {
+    const orig = btnEl?.textContent;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = textoTemporario;
+    }
+    try {
+      return await fn();
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
+    }
+  }
+
+  async function baixarMidia(img, btnEl = null) {
+    if (!img) return;
+    const src = obterSrcMidia(img);
+    const nomeArq = nomePadraoMidia(img);
+    await rodarAcaoBotao(btnEl, "⏳", async () => {
+      try {
+        const blob = await obterBlobMidia(img);
+        dispararDownloadLink(URL.createObjectURL(blob), nomeArq, true);
+      } catch (err) {
+        console.warn(
+          "Fetch/Blob falhou, tentando download direto pela URL:",
+          err,
+        );
+        if (src) {
+          dispararDownloadLink(src, nomeArq, false);
+        } else {
+          alert("Não foi possível baixar o arquivo.");
+        }
+      }
+    });
+  }
+
+  async function compartilharMidia(img, btnEl = null) {
+    if (!img) return;
+    const nomeArq = nomePadraoMidia(img);
+    await rodarAcaoBotao(btnEl, "⏳", async () => {
+      try {
+        const blob = await obterBlobMidia(img);
+        const mime =
+          blob.type ||
+          img.mimeType ||
+          img.mime_type ||
+          (isPdfMidia(img) ? "application/pdf" : "image/jpeg");
+        const arquivo = new File([blob], nomeArq, { type: mime });
+        if (
+          typeof navigator.share === "function" &&
+          (!navigator.canShare || navigator.canShare({ files: [arquivo] }))
+        ) {
+          await navigator.share({
+            title: img.legenda || nomeArq,
+            text: img.legenda || nomeArq,
+            files: [arquivo],
+          });
+          return;
+        }
+        await baixarMidia(img);
+      } catch (err) {
+        if (err?.name !== "AbortError") {
+          console.error("Erro ao compartilhar mídia:", err);
+          await baixarMidia(img);
+        }
+      }
+    });
+  }
+
+  function garantirModalVisualizacao() {
+    let modal = document.getElementById("os-lightbox-imagem");
+    if (modal) return modal;
+
+    modal = document.createElement("div");
+    modal.id = "os-lightbox-imagem";
+    modal.className = "os-lightbox-overlay";
+    modal.innerHTML = `
+      <div class="os-lightbox-box">
+        <div class="os-lightbox-header">
+          <div class="os-lightbox-info">
+            <div id="os-lightbox-titulo" class="os-lightbox-titulo"></div>
+            <div id="os-lightbox-legenda" class="os-lightbox-legenda"></div>
+          </div>
+          <div class="os-lightbox-acoes">
+            <button type="button" id="os-lightbox-baixar" class="btn-secondary" style="padding:6px 10px;font-size:0.85rem;">⬇️ Baixar</button>
+            <button type="button" id="os-lightbox-fechar" class="btn-secondary" style="padding:6px 10px;font-size:0.85rem;">✕ Fechar</button>
+          </div>
+        </div>
+        <div id="os-lightbox-corpo" class="os-lightbox-corpo"></div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const fechar = () => {
+      modal.style.display = "none";
+      const corpo = document.getElementById("os-lightbox-corpo");
+      if (corpo) corpo.innerHTML = "";
+    };
+    document
+      .getElementById("os-lightbox-fechar")
+      ?.addEventListener("click", fechar);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) fechar();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && modal.style.display === "flex") fechar();
+    });
+    return modal;
+  }
+
+  function abrirImagemAmpliada(img) {
+    if (!img) return;
+    const modal = garantirModalVisualizacao();
+    const src = obterSrcMidia(img);
+    document.getElementById("os-lightbox-titulo").textContent =
+      img.nome || "Anexo da OS";
+    document.getElementById("os-lightbox-legenda").textContent =
+      img.legenda || "Sem legenda";
+    document.getElementById("os-lightbox-corpo").innerHTML = !src
+      ? `<div style="padding:24px;color:#94a3b8;">Prévia indisponível.</div>`
+      : isPdfMidia(img)
+        ? `<iframe src="${escaparAttr(src)}" class="os-lightbox-pdf"></iframe>`
+        : `<img src="${escaparAttr(src)}" alt="${escaparAttr(img.nome || "Foto OS")}" class="os-lightbox-img" />`;
+
+    const btnBaixar = document.getElementById("os-lightbox-baixar");
+    if (btnBaixar) btnBaixar.onclick = () => baixarMidia(img, btnBaixar);
+    modal.style.display = "flex";
+  }
+
   function renderImagens() {
     const box = document.getElementById("os-galeria-imagens");
+    if (!box) return;
     if (!imagens.length) {
       box.innerHTML = `<div style="grid-column:1/-1;padding:30px;text-align:center;background:#f8fafc;border:2px dashed #cbd5e1;border-radius:8px;color:#64748b">📸 Nenhuma imagem anexada a esta Ordem de Serviço ainda.</div>`;
       return;
     }
+
     box.innerHTML = imagens
       .map((img, i) => {
-        const ehPdf =
-          img.tipo === "pdf" ||
-          img.mimeType === "application/pdf" ||
-          String(img.nome || "")
-            .toLowerCase()
-            .endsWith(".pdf");
-
-        const previa = ehPdf
-          ? `<div style="width:100%;height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f1f5f9;border-radius:6px;margin-bottom:8px;color:#334155;padding:10px;text-align:center">
-               <div style="font-size:2rem;margin-bottom:6px">📄</div>
-               <div style="font-size:0.85rem;font-weight:600;word-break:break-all">${img.nome || "Anexo.pdf"}</div>
+        const src = escaparAttr(obterSrcMidia(img));
+        const nomeEsc = escaparAttr(img.nome || "");
+        const legEsc = escaparAttr(img.legenda || "");
+        const previa = isPdfMidia(img)
+          ? `<div class="os-img-pdf img-abrir" data-idx="${i}" title="Clique para abrir">
+               <div class="os-img-pdf-icon">📄</div>
+               <div class="os-img-pdf-nome">${nomeEsc || "Anexo.pdf"}</div>
              </div>`
-          : `<img src="${img.dataUrl || img.url}" alt="${img.nome || "Foto OS"}" style="width:100%;height:180px;object-fit:cover;border-radius:6px;margin-bottom:8px" />`;
+          : `<img class="os-img-previa img-abrir" data-idx="${i}" title="Clique para ampliar" src="${src}" alt="${nomeEsc || "Foto OS"}" />`;
 
         return `
-      <div style="border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff;padding:10px">
+      <div class="os-img-card">
         ${previa}
-        <div style="font-size:0.78rem;color:#64748b;margin-bottom:6px;word-break:break-all">${img.nome || ""}</div>
-        <input type="text" class="form-control img-leg" data-idx="${i}" value="${img.legenda || ""}" placeholder="Legenda da foto..." style="margin-bottom:8px;font-size:0.88em" />
+        <div class="os-img-nome">${nomeEsc}</div>
+        <input type="text" class="form-control img-leg" data-idx="${i}" value="${legEsc}" placeholder="Legenda da foto..." style="margin-bottom:8px;font-size:0.88em" />
+        <div class="os-img-acoes-linha">
+          <button type="button" class="btn-secondary img-dl-file" data-idx="${i}" style="flex:1;padding:6px;font-size:0.82em">⬇️ Baixar</button>
+          <button type="button" class="btn-secondary img-share" data-idx="${i}" style="flex:1;padding:6px;font-size:0.82em">📤 Enviar</button>
+        </div>
         <button type="button" class="btn-secondary img-del" data-idx="${i}" style="width:100%;padding:6px;font-size:0.85em">🗑️ Remover</button>
       </div>`;
       })
       .join("");
+
+    box
+      .querySelectorAll(".img-abrir")
+      .forEach((el) =>
+        el.addEventListener("click", () =>
+          abrirImagemAmpliada(imagens[Number(el.dataset.idx)]),
+        ),
+      );
+    box
+      .querySelectorAll(".img-dl-file")
+      .forEach((btn) =>
+        btn.addEventListener("click", () =>
+          baixarMidia(imagens[Number(btn.dataset.idx)], btn),
+        ),
+      );
+    box
+      .querySelectorAll(".img-share")
+      .forEach((btn) =>
+        btn.addEventListener("click", () =>
+          compartilharMidia(imagens[Number(btn.dataset.idx)], btn),
+        ),
+      );
     box.querySelectorAll(".img-leg").forEach((inp) =>
       inp.addEventListener("input", () => {
         imagens[Number(inp.dataset.idx)].legenda = inp.value;
@@ -228,9 +472,7 @@ export function createOSForm({
         if (!item) return;
 
         if ((item.id || item.drive_file_id) && urlExcluirImagem) {
-          btn.disabled = true;
-          btn.textContent = "⏳ Excluindo...";
-          try {
+          const ok = await rodarAcaoBotao(btn, "⏳ Excluindo...", async () => {
             const r = await fetch(urlExcluirImagem, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -240,13 +482,13 @@ export function createOSForm({
               }),
             });
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          } catch (errDel) {
+            return true;
+          }).catch((errDel) => {
             console.error("Erro ao excluir imagem:", errDel);
             alert("Não foi possível excluir a imagem no servidor/Drive.");
-            btn.disabled = false;
-            btn.textContent = "🗑️ Remover";
-            return;
-          }
+            return false;
+          });
+          if (!ok) return;
         }
 
         imagens.splice(idx, 1);
@@ -255,61 +497,331 @@ export function createOSForm({
     );
   }
 
-  async function carregarImagensDaOS(osId) {
+  function montarUrlVisualizacao(item) {
+    const direta = String(item.url || item.url_visualizacao || "").trim();
+    if (direta) return direta;
+    if (item.id && urlVerImagemBase) {
+      return `${urlVerImagemBase}?id=${encodeURIComponent(item.id)}`;
+    }
+    return String(item.drive_url || "").trim();
+  }
+
+  async function carregarImagensDaOS(osId, token = null) {
     if (!osId || !urlListarImagens) return;
+    const tokenAtual = token ?? ++tokenCarregamentoImagens;
     try {
       const r = await fetch(urlListarImagens, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ os_id: Number(osId) }),
       });
-      if (!r.ok) return;
+      if (tokenAtual !== tokenCarregamentoImagens) return;
+      if (!r.ok) {
+        renderImagens();
+        return;
+      }
       const texto = await r.text();
-      if (!texto || !texto.trim()) return;
+      if (tokenAtual !== tokenCarregamentoImagens) return;
+      if (!texto?.trim()) {
+        renderImagens();
+        return;
+      }
       const parsed = JSON.parse(texto);
+      if (tokenAtual !== tokenCarregamentoImagens) return;
       const lista = Array.isArray(parsed)
         ? parsed
-        : Array.isArray(parsed?.data)
-          ? parsed.data
-          : [];
-      if (lista.length) {
-        imagens = lista.map((item) => ({
-          id: item.id ?? null,
-          nome: item.nome || item.nome_arquivo || "",
-          tipo: item.tipo || "imagem",
-          mimeType: item.mime_type || "image/jpeg",
-          legenda: item.legenda || "",
-          drive_file_id: item.drive_file_id || "",
-          url: item.url || item.drive_url || "",
-          dataUrl: item.dataUrl || "",
-        }));
-        renderImagens();
-      }
+        : parsed?.imagens || parsed?.data || parsed?.registros || [];
+
+      imagens = lista.map((item) => ({
+        id: item.id ?? null,
+        nome: item.nome || item.nome_arquivo || "",
+        tipo: item.tipo || "imagem",
+        mimeType: item.mime_type || "image/jpeg",
+        legenda: item.legenda || "",
+        drive_file_id: item.drive_file_id || "",
+        url: montarUrlVisualizacao(item),
+        dataUrl: "",
+      }));
+      renderImagens();
     } catch (errList) {
+      if (tokenAtual !== tokenCarregamentoImagens) return;
       console.warn("Aviso ao carregar imagens da OS:", errList);
+      renderImagens();
+    }
+  }
+
+  function lerDocumentosLocais(osId) {
+    if (!osId) return [];
+    try {
+      const raw = localStorage.getItem(`trufos_docs_os_${osId}`);
+      const arr = JSON.parse(raw || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function salvarDocumentoLocal(doc) {
+    const osId = doc?.os_id || document.getElementById("os-id")?.value;
+    if (!osId) return;
+    const atuais = lerDocumentosLocais(osId);
+    const rev = formatarRevisaoExibicao(doc.revisao);
+    const tipo = String(doc.tipo_documento || doc.modo || "OS").toUpperCase();
+    const semDuplicata = atuais.filter(
+      (d) =>
+        !(
+          String(d.tipo_documento || d.modo || "OS").toUpperCase() === tipo &&
+          formatarRevisaoExibicao(d.revisao) === rev
+        ),
+    );
+    semDuplicata.unshift({
+      ...doc,
+      os_id: Number(osId),
+      tipo_documento: tipo,
+      revisao: rev,
+      criado_em: doc.criado_em || new Date().toISOString(),
+    });
+    try {
+      localStorage.setItem(
+        `trufos_docs_os_${osId}`,
+        JSON.stringify(semDuplicata.slice(0, 40)),
+      );
+    } catch {
+      // ignora erro de storage
+    }
+  }
+
+  function renderDocumentosGerados() {
+    const tbody = document.getElementById("tabela-documentos-os");
+    if (!tbody) return;
+
+    const osIdAtual = document.getElementById("os-id")?.value;
+    if (!osIdAtual) {
+      tbody.innerHTML =
+        '<tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b">Salve a Ordem de Serviço primeiro para registrar e listar documentos gerados.</td></tr>';
+      return;
+    }
+
+    if (!documentosGerados.length) {
+      tbody.innerHTML =
+        '<tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b">Nenhum documento gerado para esta OS ainda.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = documentosGerados
+      .map((doc, idx) => {
+        const ehOrc =
+          String(doc.tipo_documento || doc.modo || "").toUpperCase() ===
+          "ORCAMENTO";
+        const rev = formatarRevisaoExibicao(doc.revisao);
+        const envios = [];
+        if (doc.enviado_email_em || doc.enviado_email) envios.push("✉️ E-mail");
+        if (doc.enviado_whatsapp_em || doc.enviado_whatsapp)
+          envios.push("💬 WhatsApp");
+
+        return `
+          <tr>
+            <td><strong>${ehOrc ? "Orçamento" : "OS"}</strong></td>
+            <td><code>${escaparAttr(rev)}</code></td>
+            <td>${escaparAttr(formatarValorDataLog(doc.criado_em || doc.data_geracao))}</td>
+            <td>${escaparAttr(doc.nome_arquivo || doc.arquivo_nome || "—")}</td>
+            <td>${envios.length ? envios.join(" • ") : '<span style="color:#94a3b8">Não enviado</span>'}</td>
+            <td style="text-align:center;white-space:nowrap;">
+              <button type="button" class="btn-secondary btn-doc-ver" data-idx="${idx}" style="padding:4px 8px;font-size:0.8em;">👁️ Ver</button>
+              <button type="button" class="btn-secondary btn-doc-mail" data-idx="${idx}" style="padding:4px 8px;font-size:0.8em;">✉️</button>
+              <button type="button" class="btn-secondary btn-doc-wpp" data-idx="${idx}" style="padding:4px 8px;font-size:0.8em;">💬</button>
+            </td>
+          </tr>`;
+      })
+      .join("");
+
+    tbody.querySelectorAll(".btn-doc-ver").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const doc = documentosGerados[Number(btn.dataset.idx)];
+        if (!doc) return;
+        const ehOrc =
+          String(doc.tipo_documento || doc.modo || "").toUpperCase() ===
+          "ORCAMENTO";
+        impressao.abrir({
+          dados: { ...payload(), ...(doc.dados_os || {}) },
+          imagens,
+          modo: ehOrc ? "orcamento" : "os",
+          revisao: doc.revisao || "rev00",
+        });
+      }),
+    );
+
+    tbody.querySelectorAll(".btn-doc-mail").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const doc = documentosGerados[Number(btn.dataset.idx)];
+        if (!doc) return;
+        await enviarDocumentoViaN8n("email", {
+          ...payload(),
+          documento: doc,
+          revisao: doc.revisao || "rev00",
+          modo:
+            String(doc.tipo_documento || doc.modo || "").toUpperCase() ===
+            "ORCAMENTO"
+              ? "orcamento"
+              : "os",
+          nome_arquivo: doc.nome_arquivo || "",
+        });
+      }),
+    );
+
+    tbody.querySelectorAll(".btn-doc-wpp").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const doc = documentosGerados[Number(btn.dataset.idx)];
+        if (!doc) return;
+        await enviarDocumentoViaN8n("whatsapp", {
+          ...payload(),
+          documento: doc,
+          revisao: doc.revisao || "rev00",
+          modo:
+            String(doc.tipo_documento || doc.modo || "").toUpperCase() ===
+            "ORCAMENTO"
+              ? "orcamento"
+              : "os",
+          nome_arquivo: doc.nome_arquivo || "",
+        });
+      }),
+    );
+  }
+
+  async function carregarDocumentosDaOS(osId, token = null) {
+    if (!osId) {
+      documentosGerados = [];
+      renderDocumentosGerados();
+      return;
+    }
+    const tokenAtual = token ?? ++tokenCarregamentoDocumentos;
+    const locais = lerDocumentosLocais(osId);
+
+    if (!urlListarDocumentos) {
+      documentosGerados = locais;
+      renderDocumentosGerados();
+      return;
+    }
+
+    try {
+      const r = await fetch(urlListarDocumentos, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ os_id: Number(osId) }),
+      });
+      if (tokenAtual !== tokenCarregamentoDocumentos) return;
+      if (r.ok) {
+        const txt = await r.text();
+        if (tokenAtual !== tokenCarregamentoDocumentos) return;
+        if (txt?.trim()) {
+          const parsed = JSON.parse(txt);
+          const remotos = Array.isArray(parsed)
+            ? parsed
+            : parsed?.documentos || parsed?.data || parsed?.registros || [];
+          documentosGerados = remotos.length ? remotos : locais;
+          renderDocumentosGerados();
+          return;
+        }
+      }
+    } catch (err) {
+      if (tokenAtual !== tokenCarregamentoDocumentos) return;
+      console.warn("Aviso ao listar documentos da OS:", err);
+    }
+
+    documentosGerados = locais;
+    renderDocumentosGerados();
+  }
+
+  async function gerarDocumentoViaN8n(payloadDoc) {
+    salvarDocumentoLocal(payloadDoc);
+    documentosGerados = lerDocumentosLocais(payloadDoc.os_id);
+    renderDocumentosGerados();
+
+    if (!urlGerarDocumento) return null;
+    try {
+      const r = await fetch(urlGerarDocumento, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payloadDoc),
+      });
+      if (!r.ok) return null;
+      const txt = await r.text();
+      if (!txt?.trim()) return null;
+      const parsed = JSON.parse(txt);
+      const docRetorno = parsed?.documento || parsed?.data || parsed || null;
+      if (docRetorno?.revisao) {
+        salvarDocumentoLocal({ ...payloadDoc, ...docRetorno });
+        documentosGerados = lerDocumentosLocais(payloadDoc.os_id);
+        renderDocumentosGerados();
+      }
+      return docRetorno;
+    } catch (err) {
+      console.warn("Aviso ao gerar/registrar documento no n8n:", err);
+      return null;
+    }
+  }
+
+  async function enviarDocumentoViaN8n(canal, dadosEnvio) {
+    if (!urlEnviarDocumento) {
+      alert(
+        `Fluxo de envio (${canal === "email" ? "e-mail" : "WhatsApp"}) ainda não configurado no n8n.`,
+      );
+      return;
+    }
+    try {
+      const r = await fetch(urlEnviarDocumento, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          canal,
+          os_id: dadosEnvio.id || null,
+          cliente_id: dadosEnvio.cliente_id || null,
+          cliente_razao_social: dadosEnvio.cliente_razao_social || "",
+          cliente_telefone: dadosEnvio.cliente_telefone || "",
+          modo: dadosEnvio.modo || "os",
+          revisao: dadosEnvio.revisao || "rev00",
+          nome_arquivo: dadosEnvio.nome_arquivo || "",
+          documento_id: dadosEnvio.documento?.id || null,
+        }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      alert(
+        canal === "email"
+          ? "Documento enviado para a fila de e-mail!"
+          : "Documento enviado para a fila de WhatsApp!",
+      );
+      if (dadosEnvio.id) await carregarDocumentosDaOS(dadosEnvio.id);
+    } catch (err) {
+      console.error("Erro ao enviar documento:", err);
+      alert("Não foi possível disparar o envio do documento.");
     }
   }
 
   function limpar() {
+    tokenCarregamentoImagens++;
+    tokenCarregamentoDocumentos++;
     document.getElementById("form-os").reset();
-    document.getElementById("os-id").value = "";
-    document.getElementById("os-cliente-id").value = "";
+    [
+      "os-id",
+      "os-cliente-id",
+      "os-equipamento-id",
+      "os-equip-tipo",
+      "os-equip-fabricante",
+      "os-equip-modelo",
+      "os-equip-serie",
+      "os-equip-patrimonio",
+      "os-data-agendada",
+      "os-data-inicio-servico",
+      "os-data-conclusao",
+      "os-data-orcamento",
+      "os-data-validade-orcamento",
+      "os-data-aprovacao",
+    ].forEach((id) => {
+      document.getElementById(id).value = "";
+    });
     document.getElementById("os-cliente-prazo-validade").value = "30";
-    document.getElementById("os-equipamento-id").value = "";
-    document.getElementById("os-equip-tipo").value = "";
-    document.getElementById("os-equip-fabricante").value = "";
-    document.getElementById("os-equip-modelo").value = "";
-    document.getElementById("os-equip-serie").value = "";
-    document.getElementById("os-equip-patrimonio").value = "";
     document.getElementById("os-status").value = "ABERTA";
-
     document.getElementById("os-data-abertura").value = dataHoraAgora();
-    document.getElementById("os-data-agendada").value = "";
-    document.getElementById("os-data-inicio-servico").value = "";
-    document.getElementById("os-data-conclusao").value = "";
-    document.getElementById("os-data-orcamento").value = "";
-    document.getElementById("os-data-validade-orcamento").value = "";
-    document.getElementById("os-data-aprovacao").value = "";
 
     const btnCont = document.getElementById("btn-ver-contatos");
     btnCont.disabled = true;
@@ -317,26 +829,35 @@ export function createOSForm({
     btnCont.style.cursor = "not-allowed";
     document.getElementById("btn-duplicar-os").style.display = "none";
     document.getElementById("btn-encerrar-pdf-os").style.display = "none";
+    const btnOrc = document.getElementById("btn-orcamento-pdf-os");
+    if (btnOrc) btnOrc.style.display = "none";
+
     imagens = [];
+    documentosGerados = [];
     contadorSeqArquivo = 0;
     estadoInicial = capturarSnapshot({ id: null, status: "ABERTA" }, false);
     financeiro.setItens([], [], 0, 0);
     renderImagens();
+    renderDocumentosGerados();
     sincronizarCamposEquipamentoOS();
   }
 
   async function preencher(os, duplicar = false) {
     limpar();
+    const tokenAbertura = ++tokenCarregamentoImagens;
+    const tokenDoc = ++tokenCarregamentoDocumentos;
+
     if (!duplicar && os.id) {
       document.getElementById("os-id").value = os.id;
       document.getElementById("btn-duplicar-os").style.display = "inline-flex";
       document.getElementById("btn-encerrar-pdf-os").style.display =
         "inline-flex";
+      const btnOrc = document.getElementById("btn-orcamento-pdf-os");
+      if (btnOrc) btnOrc.style.display = "inline-flex";
     }
     document.getElementById("os-status").value = duplicar
       ? "ABERTA"
       : os.status || "ABERTA";
-
     document.getElementById("os-data-abertura").value = duplicar
       ? dataHoraAgora()
       : toDatetimeLocal(os.data_abertura) || dataHoraAgora();
@@ -412,7 +933,6 @@ export function createOSForm({
       os.aspecto_aparencia || "",
       "TITLE",
     );
-
     sincronizarCamposEquipamentoOS();
 
     document.getElementById("os-defeito-relatado").value =
@@ -430,10 +950,6 @@ export function createOSForm({
         ? JSON.parse(JSON.stringify(os.imagens))
         : [];
     renderImagens();
-
-    if (!duplicar && os.id && !imagens.length) {
-      await carregarImagensDaOS(os.id);
-    }
 
     estadoInicial = capturarSnapshot(
       {
@@ -455,38 +971,40 @@ export function createOSForm({
     mostrarView(
       duplicar ? "Nova OS (Duplicada)" : `OS #${os.numero_os || os.id}`,
     );
+
+    if (!duplicar && os.id) {
+      void carregarDocumentosDaOS(os.id, tokenDoc);
+      if (!imagens.length && urlListarImagens) {
+        const box = document.getElementById("os-galeria-imagens");
+        if (box) {
+          box.innerHTML = `<div style="grid-column:1/-1;padding:30px;text-align:center;background:#f8fafc;border:2px dashed #cbd5e1;border-radius:8px;color:#64748b">⏳ Carregando imagens da OS...</div>`;
+        }
+        void carregarImagensDaOS(os.id, tokenAbertura);
+      }
+    }
   }
 
   function payload() {
     const status = document.getElementById("os-status").value;
-    const aberturaVal = document.getElementById("os-data-abertura").value;
-    const agendadaVal = document.getElementById("os-data-agendada").value;
-    const inicioVal = document.getElementById("os-data-inicio-servico").value;
     const conclusaoVal = document.getElementById("os-data-conclusao").value;
-    const orcamentoVal = document.getElementById("os-data-orcamento").value;
-    const validadeVal = document.getElementById(
-      "os-data-validade-orcamento",
-    ).value;
-    const aprovacaoVal = document.getElementById("os-data-aprovacao").value;
-
-    const dataConclusaoFinal = conclusaoVal
-      ? conclusaoVal
-      : isConcluido(status)
-        ? dataHoraAgora()
-        : null;
-
     return {
       id: document.getElementById("os-id").value || null,
       empresa_drive: "Trufos",
       pasta_raiz_drive: "ERP",
       status,
-      data_abertura: aberturaVal || dataHoraAgora(),
-      data_agendada: agendadaVal || null,
-      data_inicio_servico: inicioVal || null,
-      data_conclusao: dataConclusaoFinal,
-      data_orcamento: orcamentoVal || null,
-      data_validade_orcamento: validadeVal || null,
-      data_aprovacao: aprovacaoVal || null,
+      data_abertura:
+        document.getElementById("os-data-abertura").value || dataHoraAgora(),
+      data_agendada: document.getElementById("os-data-agendada").value || null,
+      data_inicio_servico:
+        document.getElementById("os-data-inicio-servico").value || null,
+      data_conclusao:
+        conclusaoVal || (isConcluido(status) ? dataHoraAgora() : null),
+      data_orcamento:
+        document.getElementById("os-data-orcamento").value || null,
+      data_validade_orcamento:
+        document.getElementById("os-data-validade-orcamento").value || null,
+      data_aprovacao:
+        document.getElementById("os-data-aprovacao").value || null,
       cliente_id: document.getElementById("os-cliente-id").value || null,
       cliente_razao_social: padronizarTexto(
         document.getElementById("os-razao-social").value,
@@ -540,21 +1058,18 @@ export function createOSForm({
     const temRastreabilidade = Boolean(
       dados.equip_numero_serie || dados.equip_patrimonio,
     );
-
     if (
       !dados.cliente_id ||
       !temRastreabilidade ||
       !endpoints.salvarParqueInstalado
-    ) {
+    )
       return;
-    }
 
     try {
       const eqIdAtual =
         document.getElementById("os-equipamento-id")?.value ||
         dados.equipamento_id ||
         null;
-
       const res = await salvarEquipamentoNaHierarquia({
         endpoints: {
           salvarTipo: endpoints.salvarEquipamentoTipo,
@@ -574,7 +1089,6 @@ export function createOSForm({
           observacoes: dados.aspecto_aparencia || null,
         },
       });
-
       if (res?.equipamentoId) {
         document.getElementById("os-equipamento-id").value = res.equipamentoId;
         dados.equipamento_id = res.equipamentoId;
@@ -587,14 +1101,11 @@ export function createOSForm({
 
   async function registrarEventosAutomaticos(dadosSalvos, geradoPdf) {
     if (!historico?.registrarEvento) return;
-
-    const osId = dadosSalvos?.id || dadosSalvos?.numero_os || null;
     const baseCtx = {
-      os_id: osId,
+      os_id: dadosSalvos?.id || dadosSalvos?.numero_os || null,
       cliente_id: dadosSalvos.cliente_id || null,
       equipamento_id: dadosSalvos.equipamento_id || null,
     };
-
     const eventos = [];
     const snap = estadoInicial || capturarSnapshot(dadosSalvos, false);
 
@@ -636,9 +1147,7 @@ export function createOSForm({
       });
     }
 
-    for (const ev of eventos) {
-      await historico.registrarEvento(ev);
-    }
+    for (const ev of eventos) await historico.registrarEvento(ev);
   }
 
   async function salvar(gerarPdf = false, voltarAoConcluir = false) {
@@ -670,7 +1179,7 @@ export function createOSForm({
 
       const rawText = await r.text();
       let salvo = null;
-      if (rawText && rawText.trim()) {
+      if (rawText?.trim()) {
         try {
           const parsed = JSON.parse(rawText);
           salvo = Array.isArray(parsed) ? parsed[0] : parsed?.data || parsed;
@@ -686,8 +1195,11 @@ export function createOSForm({
           "inline-flex";
         document.getElementById("btn-encerrar-pdf-os").style.display =
           "inline-flex";
+        const btnOrc = document.getElementById("btn-orcamento-pdf-os");
+        if (btnOrc) btnOrc.style.display = "inline-flex";
         document.getElementById("os-badge-numero").textContent =
           `OS #${salvo?.numero_os || idFinal}`;
+        void carregarDocumentosDaOS(idFinal);
       }
 
       await sincronizarParqueInstalado(dados);
@@ -695,7 +1207,6 @@ export function createOSForm({
       const novasImagens = imagens.filter(
         (img) => typeof img.dataUrl === "string" && img.dataUrl.includes(","),
       );
-
       if (idFinal && novasImagens.length && urlSalvarImagens) {
         const rImg = await fetch(urlSalvarImagens, {
           method: "POST",
@@ -709,21 +1220,25 @@ export function createOSForm({
         });
         if (rImg.ok) {
           const txtImg = await rImg.text();
-          if (txtImg && txtImg.trim()) {
+          if (txtImg?.trim()) {
             try {
               const parsedImg = JSON.parse(txtImg);
-              const salvas = Array.isArray(parsedImg)
-                ? parsedImg
-                : parsedImg?.data
-                  ? [parsedImg.data]
-                  : [parsedImg];
+              const salvas = Array.isArray(parsedImg?.registros)
+                ? parsedImg.registros
+                : Array.isArray(parsedImg)
+                  ? parsedImg
+                  : parsedImg?.data
+                    ? [parsedImg.data]
+                    : [parsedImg];
               salvas.forEach((s) => {
-                if (!s || !s.nome) return;
-                const alvo = imagens.find((i) => i.nome === s.nome);
+                if (!s) return;
+                const alvo = imagens.find(
+                  (i) => i.nome === (s.nome || s.nome_arquivo),
+                );
                 if (alvo) {
                   alvo.id = s.id ?? alvo.id;
                   alvo.drive_file_id = s.drive_file_id ?? alvo.drive_file_id;
-                  alvo.url = s.url ?? alvo.url;
+                  alvo.url = montarUrlVisualizacao(s) || alvo.url;
                   delete alvo.dataUrl;
                 }
               });
@@ -786,28 +1301,41 @@ export function createOSForm({
     } finally {
       if (btnSalvar) {
         btnSalvar.disabled = false;
-        if (btnSalvar.textContent === "⏳ Salvando...") {
+        if (btnSalvar.textContent === "⏳ Salvando...")
           btnSalvar.textContent = txtSalvarOrig;
-        }
       }
     }
   }
 
-  const executarEncerramentoOS = () => {
-    if (!document.getElementById("os-data-conclusao").value) {
-      document.getElementById("os-data-conclusao").value = dataHoraAgora();
-    }
-    document.getElementById("os-status").value = "CONCLUIDA";
-    salvar(true, true);
-  };
-
   const impressao = createOSImpressao({
-    onEncerrarOS: executarEncerramentoOS,
+    onEncerrarOS: () => {
+      if (!document.getElementById("os-data-conclusao").value) {
+        document.getElementById("os-data-conclusao").value = dataHoraAgora();
+      }
+      document.getElementById("os-status").value = "CONCLUIDA";
+      salvar(true, true);
+    },
+    onGerarDocumento: gerarDocumentoViaN8n,
+    onEnviarDocumento: enviarDocumentoViaN8n,
+    onDocumentoProcessado: async (_ret, payloadDoc) => {
+      const osId = payloadDoc?.os_id || document.getElementById("os-id")?.value;
+      if (osId) {
+        await carregarDocumentosDaOS(osId);
+        if (historico?.registrarEvento) {
+          await historico.registrarEvento({
+            os_id: osId,
+            cliente_id: payloadDoc?.cliente_id || null,
+            equipamento_id: payloadDoc?.equipamento_id || null,
+            tipo: "SISTEMA_DATA",
+            descricao: `${payloadDoc.tipo_documento} (${payloadDoc.revisao}) gerado: ${payloadDoc.nome_arquivo}.`,
+          });
+        }
+      }
+    },
   });
 
   function init() {
     impressao.init();
-
     document
       .querySelectorAll(".tab-btn")
       .forEach((b) =>
@@ -835,44 +1363,53 @@ export function createOSForm({
     document
       .getElementById("btn-encerrar-pdf-os")
       ?.addEventListener("click", () => {
-        impressao.abrir({ dados: payload(), imagens });
+        impressao.abrir({ dados: payload(), imagens, modo: "os" });
+      });
+    document
+      .getElementById("btn-orcamento-pdf-os")
+      ?.addEventListener("click", () => {
+        impressao.abrir({ dados: payload(), imagens, modo: "orcamento" });
+      });
+    document
+      .getElementById("btn-gerar-orcamento-aba-doc")
+      ?.addEventListener("click", () => {
+        impressao.abrir({ dados: payload(), imagens, modo: "orcamento" });
+      });
+    document
+      .getElementById("btn-gerar-os-aba-doc")
+      ?.addEventListener("click", () => {
+        impressao.abrir({ dados: payload(), imagens, modo: "os" });
+      });
+    document
+      .getElementById("btn-atualizar-documentos-os")
+      ?.addEventListener("click", () => {
+        const osId = document.getElementById("os-id")?.value;
+        carregarDocumentosDaOS(osId);
       });
 
     const processarArquivosAba5 = async (fileList) => {
-      const arquivos = Array.from(fileList || []);
-      for (const f of arquivos) {
+      for (const f of Array.from(fileList || [])) {
         const baseNome = gerarNomeTimestampSeq(contadorSeqArquivo++);
         const ehPdf =
           f.type === "application/pdf" ||
           String(f.name || "")
             .toLowerCase()
             .endsWith(".pdf");
-
         try {
-          if (ehPdf) {
-            const dataUrl = await lerArquivoComoDataUrl(f);
-            imagens.push({
-              nome: `${baseNome}.pdf`,
-              nomeOriginal: f.name,
-              tipo: "pdf",
-              mimeType: "application/pdf",
-              legenda: "",
-              dataUrl,
-            });
-          } else {
-            const dataUrl = await comprimirImagemParaDataUrl(f, {
-              maxLargura: 1400,
-              qualidade: 0.78,
-            });
-            imagens.push({
-              nome: `${baseNome}.jpg`,
-              nomeOriginal: f.name,
-              tipo: "imagem",
-              mimeType: "image/jpeg",
-              legenda: "",
-              dataUrl,
-            });
-          }
+          const dataUrl = ehPdf
+            ? await lerArquivoComoDataUrl(f)
+            : await comprimirImagemParaDataUrl(f, {
+                maxLargura: 1400,
+                qualidade: 0.78,
+              });
+          imagens.push({
+            nome: `${baseNome}.${ehPdf ? "pdf" : "jpg"}`,
+            nomeOriginal: f.name,
+            tipo: ehPdf ? "pdf" : "imagem",
+            mimeType: ehPdf ? "application/pdf" : "image/jpeg",
+            legenda: "",
+            dataUrl,
+          });
           renderImagens();
         } catch (errArq) {
           console.error("Erro ao processar arquivo da Aba 5:", errArq);
@@ -881,19 +1418,12 @@ export function createOSForm({
       }
     };
 
-    document
-      .getElementById("os-input-camera")
-      ?.addEventListener("change", async (e) => {
+    ["os-input-camera", "os-input-galeria"].forEach((id) =>
+      document.getElementById(id)?.addEventListener("change", async (e) => {
         await processarArquivosAba5(e.target.files);
         e.target.value = "";
-      });
-
-    document
-      .getElementById("os-input-galeria")
-      ?.addEventListener("change", async (e) => {
-        await processarArquivosAba5(e.target.files);
-        e.target.value = "";
-      });
+      }),
+    );
 
     document
       .getElementById("btn-laudo-ia")
@@ -914,34 +1444,32 @@ export function createOSForm({
           );
           return;
         }
-        const orig = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = "⏳ Melhorando texto...";
-        try {
-          const r = await fetch(endpoints.melhorarLaudoIA, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              equipamento:
-                `${document.getElementById("os-equip-tipo").value} ${document.getElementById("os-equip-fabricante").value} ${document.getElementById("os-equip-modelo").value}`.trim(),
-              defeito_relatado: relato,
-              defeito_constatado: constatado,
-              servico_realizado: servico,
-            }),
-          });
-          const res = await r.json();
-          if (res.defeito_constatado)
-            document.getElementById("os-defeito-constatado").value =
-              res.defeito_constatado;
-          if (res.servico_realizado)
-            document.getElementById("os-servico-realizado").value =
-              res.servico_realizado;
-        } catch {
-          alert("Não foi possível conectar ao webhook de IA no momento.");
-        } finally {
-          btn.disabled = false;
-          btn.textContent = orig;
-        }
+        await rodarAcaoBotao(btn, "⏳ Melhorando texto...", async () => {
+          try {
+            const r = await fetch(endpoints.melhorarLaudoIA, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                equipamento:
+                  `${document.getElementById("os-equip-tipo").value} ${document.getElementById("os-equip-fabricante").value} ${document.getElementById("os-equip-modelo").value}`.trim(),
+                defeito_relatado: relato,
+                defeito_constatado: constatado,
+                servico_realizado: servico,
+              }),
+            });
+            const res = await r.json();
+            if (res.defeito_constatado) {
+              document.getElementById("os-defeito-constatado").value =
+                res.defeito_constatado;
+            }
+            if (res.servico_realizado) {
+              document.getElementById("os-servico-realizado").value =
+                res.servico_realizado;
+            }
+          } catch {
+            alert("Não foi possível conectar ao webhook de IA no momento.");
+          }
+        });
       });
   }
 

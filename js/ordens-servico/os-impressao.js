@@ -16,6 +16,18 @@ function formatarDataHora(val) {
   });
 }
 
+function formatarDataSimples(val) {
+  if (!val) return "—";
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const [ano, mes, dia] = str.split("-");
+    return `${dia}/${mes}/${ano}`;
+  }
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return str;
+  return d.toLocaleDateString("pt-BR");
+}
+
 function formatarMoeda(val) {
   const num = Number(val || 0);
   return num.toLocaleString("pt-BR", {
@@ -86,33 +98,241 @@ function coletarLinhasTabela(tbodyId) {
   return linhas;
 }
 
-export function createOSImpressao({ onEncerrarOS } = {}) {
+function extrairNumeroOS(dados) {
+  const raw = String(dados?.numero_os || dados?.id || "").trim();
+  const limpo = raw.replace(/^OS\s*#?\s*/i, "").replace(/[^a-zA-Z0-9_-]/g, "");
+  return limpo || "0000";
+}
+
+function formatarRevisao(rev) {
+  if (typeof rev === "string" && /^rev\d+$/i.test(rev.trim())) {
+    return rev.trim().toLowerCase();
+  }
+  const num = Math.max(0, Number(rev) || 0);
+  return `rev${String(num).padStart(2, "0")}`;
+}
+
+function montarNomeBaseArquivo(modo, dados, revisaoStr) {
+  const num = extrairNumeroOS(dados);
+  const rev = formatarRevisao(revisaoStr);
+  const prefixo =
+    modo === "orcamento" ? "Orcamento de Servico" : "Ordem de Servico";
+  return `${prefixo} ${num} - ${rev}`;
+}
+
+function hashAssinatura(obj) {
+  const str = JSON.stringify(obj);
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+export function createOSImpressao({
+  onEncerrarOS,
+  onGerarDocumento,
+  onEnviarDocumento,
+  onDocumentoProcessado,
+} = {}) {
   let estadoAtual = null;
 
   function obterClasseGrid(estilo) {
-    if (estilo === "compacto")
+    if (estilo === "compacto") {
       return "os-imagens-grid os-imagens-grid--compacto";
-    if (estilo === "destaque")
+    }
+    if (estilo === "destaque") {
       return "os-imagens-grid os-imagens-grid--destaque";
+    }
     return "os-imagens-grid";
+  }
+
+  function obterPrazoEntrega(dados) {
+    const inp = document.getElementById("os-orc-prazo-entrega");
+    const val = inp?.value || dados?.prazo_entrega || "";
+    return String(val).trim() || "A combinar";
+  }
+
+  function obterValidadeProposta(dados) {
+    if (dados?.validade_proposta) return String(dados.validade_proposta).trim();
+    if (dados?.data_validade_orcamento) {
+      return formatarDataSimples(dados.data_validade_orcamento);
+    }
+    const dias = Number(
+      dados?.prazo_validade_orcamento_dias ||
+        document.getElementById("os-cliente-prazo-validade")?.value ||
+        0,
+    );
+    return dias > 0 ? `${dias} dias` : "A combinar";
+  }
+
+  function obterConfigValores(ehOrcamento) {
+    if (ehOrcamento) {
+      const modo =
+        document.getElementById("os-modo-valores-orcamento")?.value ||
+        "apenas_total";
+      return {
+        modoValores: modo,
+        mostrarItens: modo === "itens_e_total",
+        mostrarBlocoTotal: true,
+        apenasTotal: modo === "apenas_total",
+      };
+    }
+
+    const chk = document.getElementById("os-mostrar-valores-pdf");
+    const mostrar = Boolean(chk?.checked);
+    return {
+      modoValores: mostrar ? "itens_e_total" : "sem_valores",
+      mostrarItens: mostrar,
+      mostrarBlocoTotal: mostrar,
+      apenasTotal: false,
+    };
+  }
+
+  function calcularRevisaoLocal(
+    modo,
+    dados,
+    servicos,
+    produtos,
+    imagens,
+    cfgValores,
+  ) {
+    const ehOrcamento = modo === "orcamento";
+    const assinatura = hashAssinatura({
+      modo,
+      cliente_razao_social: dados.cliente_razao_social || "",
+      cliente_cnpj_cpf: dados.cliente_cnpj_cpf || "",
+      cliente_telefone: dados.cliente_telefone || "",
+      cliente_endereco: dados.cliente_endereco || "",
+      cliente_cidade_uf: dados.cliente_cidade_uf || "",
+      equip_tipo: dados.equip_tipo || "",
+      equip_fabricante: dados.equip_fabricante || "",
+      equip_modelo: dados.equip_modelo || "",
+      equip_numero_serie: dados.equip_numero_serie || "",
+      equip_patrimonio: dados.equip_patrimonio || "",
+      aspecto_aparencia: dados.aspecto_aparencia || "",
+      descricao_defeito: dados.descricao_defeito || "",
+      defeito_constatado: dados.defeito_constatado || "",
+      laudo_tecnico: dados.laudo_tecnico || "",
+      prazo_entrega: ehOrcamento ? obterPrazoEntrega(dados) : "",
+      validade_proposta: ehOrcamento ? obterValidadeProposta(dados) : "",
+      modo_valores: cfgValores.modoValores,
+      subtotal: Number(dados.subtotal || 0),
+      desconto: Number(dados.desconto || 0),
+      valor_total: Number(dados.valor_total || 0),
+      servicos,
+      produtos,
+      imagens: imagens.map((img) => ({
+        nome: img.nome || "",
+        legenda: img.legenda || "",
+      })),
+    });
+
+    const chaveOS = String(dados.id || dados.numero_os || "nova");
+    const storageKey = `trufos_rev_${chaveOS}_${modo}`;
+    let salvo = null;
+    try {
+      salvo = JSON.parse(localStorage.getItem(storageKey) || "null");
+    } catch {
+      salvo = null;
+    }
+
+    let revNum = 0;
+    if (!salvo) {
+      revNum = 0;
+    } else if (salvo.hash === assinatura) {
+      revNum = Number(salvo.revNum) || 0;
+    } else {
+      revNum = (Number(salvo.revNum) || 0) + 1;
+    }
+
+    const revisao = formatarRevisao(revNum);
+    return { revisao, revNum, assinatura, storageKey };
+  }
+
+  function persistirRevisaoLocal(metaRev) {
+    if (!metaRev?.storageKey) return;
+    try {
+      localStorage.setItem(
+        metaRev.storageKey,
+        JSON.stringify({
+          revNum: metaRev.revNum,
+          revisao: metaRev.revisao,
+          hash: metaRev.assinatura,
+          atualizadoEm: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignora erro de storage
+    }
+  }
+
+  function sincronizarControlesModal(ehOrcamento, revisaoStr) {
+    const titulo = document.getElementById("titulo-modal-impressao-os");
+    if (titulo) {
+      titulo.textContent = ehOrcamento
+        ? `Pré-visualização do Orçamento (${revisaoStr})`
+        : `Pré-visualização da OS (${revisaoStr})`;
+    }
+
+    const btnEncerrar = document.getElementById("btn-confirmar-encerrar-os");
+    if (btnEncerrar) {
+      btnEncerrar.style.display = ehOrcamento ? "none" : "";
+    }
+
+    const boxModoOrc = document.getElementById("os-controle-modo-orcamento");
+    const boxModoOS = document.getElementById("os-controle-modo-os");
+    if (boxModoOrc) {
+      boxModoOrc.style.display = ehOrcamento ? "inline-flex" : "none";
+    }
+    if (boxModoOS) {
+      boxModoOS.style.display = ehOrcamento ? "none" : "inline-flex";
+    }
   }
 
   function renderizarConteudo() {
     const container = document.getElementById("os-preview-conteudo");
     const resumoFotos = document.getElementById("os-preview-resumo-fotos");
     const estiloSelect = document.getElementById("os-layout-imagens-select");
-    const chkValores = document.getElementById("os-mostrar-valores-pdf");
     if (!container || !estadoAtual) return;
 
+    const { modo, dados, servicos, produtos, imagens } = estadoAtual;
+    const ehOrcamento = modo === "orcamento";
     const estilo = estiloSelect?.value || "padrao";
-    const mostrarValores = Boolean(chkValores?.checked);
-    const { dados, servicos, produtos, imagens } = estadoAtual;
+    const cfgValores = obterConfigValores(ehOrcamento);
+
+    const metaRev = estadoAtual.revisaoForcada
+      ? {
+          revisao: formatarRevisao(estadoAtual.revisaoForcada),
+          revNum:
+            Number(String(estadoAtual.revisaoForcada).replace(/\D/g, "")) || 0,
+          assinatura: null,
+          storageKey: null,
+        }
+      : calcularRevisaoLocal(
+          modo,
+          dados,
+          servicos,
+          produtos,
+          imagens,
+          cfgValores,
+        );
+
+    estadoAtual.metaRevisao = metaRev;
+    estadoAtual.nomeArquivo = montarNomeBaseArquivo(
+      modo,
+      dados,
+      metaRev.revisao,
+    );
+
+    sincronizarControlesModal(ehOrcamento, metaRev.revisao);
 
     if (resumoFotos) {
-      resumoFotos.textContent = `${imagens.length} ${imagens.length === 1 ? "foto anexada" : "fotos anexadas"}`;
+      resumoFotos.textContent = `${imagens.length} ${imagens.length === 1 ? "foto anexada" : "fotos anexadas"} • ${metaRev.revisao}`;
     }
 
-    const colSpanVazio = mostrarValores ? 4 : 2;
+    const colSpanVazio = cfgValores.mostrarItens ? 4 : 2;
 
     const linhasServicos = servicos.length
       ? servicos
@@ -122,14 +342,14 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
             <td>${escapeHtml(s.desc)}</td>
             <td style="text-align:center">${escapeHtml(s.qtd)}</td>
             ${
-              mostrarValores
+              cfgValores.mostrarItens
                 ? `<td style="text-align:right">${escapeHtml(s.unit)}</td><td style="text-align:right">${escapeHtml(s.total)}</td>`
                 : ""
             }
           </tr>`,
           )
           .join("")
-      : `<tr><td colspan="${colSpanVazio}" style="color:#64748b">Nenhum serviço lançado.</td></tr>`;
+      : `<tr><td colspan="${colSpanVazio}" style="color:#64748b">${ehOrcamento ? "Nenhum serviço previsto." : "Nenhum serviço lançado."}</td></tr>`;
 
     const linhasProdutos = produtos.length
       ? produtos
@@ -139,37 +359,89 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
             <td>${escapeHtml(p.desc)}</td>
             <td style="text-align:center">${escapeHtml(p.qtd)}</td>
             ${
-              mostrarValores
+              cfgValores.mostrarItens
                 ? `<td style="text-align:right">${escapeHtml(p.unit)}</td><td style="text-align:right">${escapeHtml(p.total)}</td>`
                 : ""
             }
           </tr>`,
           )
           .join("")
-      : `<tr><td colspan="${colSpanVazio}" style="color:#64748b">Nenhuma peça/produto lançado.</td></tr>`;
+      : `<tr><td colspan="${colSpanVazio}" style="color:#64748b">${ehOrcamento ? "Nenhuma peça prevista." : "Nenhuma peça/produto lançado."}</td></tr>`;
 
-    const blocoValores = mostrarValores
-      ? `
+    const blocoValores = !cfgValores.mostrarBlocoTotal
+      ? ""
+      : cfgValores.apenasTotal
+        ? `
+        <div class="os-doc-totais">
+          <span>Valor Total da Proposta: ${escapeHtml(formatarMoeda(dados.valor_total))}</span>
+        </div>
+      `
+        : `
         <div class="os-doc-totais">
           <span>Subtotal: ${escapeHtml(formatarMoeda(dados.subtotal))}</span>
           <span>Desconto: ${escapeHtml(formatarMoeda(dados.desconto))}</span>
-          <span>Total: ${escapeHtml(formatarMoeda(dados.valor_total))}</span>
+          <span>${ehOrcamento ? "Valor Total da Proposta" : "Total"}: ${escapeHtml(formatarMoeda(dados.valor_total))}</span>
         </div>
+      `;
+
+    const tituloDoc = ehOrcamento ? "Orçamento" : "Ordem de Serviço";
+    const subtituloDoc = ehOrcamento
+      ? "Proposta Técnico-Comercial"
+      : "Relatório Técnico de Atendimento";
+
+    const prazoEntrega = obterPrazoEntrega(dados);
+    const validadeProposta = obterValidadeProposta(dados);
+
+    const blocoMetaTopo = ehOrcamento
+      ? `
+        <div><strong>${escapeHtml(tituloDoc)} — ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</strong></div>
+        <div>Emissão: ${escapeHtml(formatarDataHora(dados.data_orcamento || dados.data_abertura))}</div>
+        <div>Prazo de entrega: <strong>${escapeHtml(prazoEntrega)}</strong></div>
+        <div>Validade da proposta: <strong>${escapeHtml(validadeProposta)}</strong></div>
       `
-      : "";
+      : `
+        <div><strong>${escapeHtml(tituloDoc)} — ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</strong></div>
+        <div>Status: <strong>${escapeHtml(dados.status)}</strong></div>
+        <div>Abertura: ${escapeHtml(formatarDataHora(dados.data_abertura))}</div>
+        <div>Término: ${escapeHtml(formatarDataHora(dados.data_conclusao))}</div>
+      `;
+
+    const tituloBlocoLaudo = ehOrcamento
+      ? "Diagnóstico e Escopo Proposto"
+      : "Laudo Técnico e Diagnóstico";
+    const rotuloServico = ehOrcamento
+      ? "Serviço a ser realizado:"
+      : "Serviço Realizado:";
+    const tituloTabelaServicos = ehOrcamento
+      ? "Serviços a serem executados"
+      : "Serviços Executados";
+    const tituloTabelaProdutos = ehOrcamento
+      ? "Peças previstas de serem substituidas"
+      : "Peças e Produtos Utilizados";
+    const tituloAssinaturaEsq = ehOrcamento
+      ? "Emitente / Responsável Técnico"
+      : "Assinatura do Técnico";
+    const tituloAssinaturaDir = ehOrcamento
+      ? "De acordo do Cliente / Aprovação"
+      : "Assinatura do Cliente / Responsável";
 
     const blocoFolhaPrincipal = `
       <div class="os-folha-a4 os-folha-principal">
-        <div class="os-doc-header">
-          <div>
-            <h2 class="os-doc-titulo">Trufos — Assistência Técnica Hospitalar</h2>
-            <p class="os-doc-sub">Ordem de Serviço / Relatório Técnico</p>
+        <div class="os-doc-header" style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <img
+              src="img/logo.png"
+              alt="Trufos"
+              style="height:44px;width:auto;object-fit:contain;"
+              onerror="this.style.display='none'"
+            />
+            <div>
+              <h2 class="os-doc-titulo" style="margin:0">${escapeHtml(tituloDoc)} — Trufos</h2>
+              <p class="os-doc-sub" style="margin:0">${escapeHtml(subtituloDoc)}</p>
+            </div>
           </div>
           <div class="os-doc-meta">
-            <div><strong>${escapeHtml(dados.numeroLabel)}</strong></div>
-            <div>Status: <strong>${escapeHtml(dados.status)}</strong></div>
-            <div>Abertura: ${escapeHtml(formatarDataHora(dados.data_abertura))}</div>
-            <div>Término: ${escapeHtml(formatarDataHora(dados.data_conclusao))}</div>
+            ${blocoMetaTopo}
           </div>
         </div>
 
@@ -194,7 +466,7 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
         </div>
 
         <div class="os-doc-box" style="margin-bottom: 8px">
-          <div class="os-doc-box-titulo">Laudo Técnico e Diagnóstico</div>
+          <div class="os-doc-box-titulo">${escapeHtml(tituloBlocoLaudo)}</div>
           <div class="os-doc-laudo-grid">
             <div class="os-doc-linha">
               <strong>Defeito Relatado:</strong>
@@ -205,7 +477,7 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
               <div class="os-doc-texto-bloco">${escapeHtml(dados.defeito_constatado || "—")}</div>
             </div>
             <div class="os-doc-linha os-doc-laudo-full">
-              <strong>Serviço Realizado:</strong>
+              <strong>${escapeHtml(rotuloServico)}</strong>
               <div class="os-doc-texto-bloco">${escapeHtml(dados.laudo_tecnico || "—")}</div>
             </div>
           </div>
@@ -214,10 +486,10 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
         <table class="os-doc-tabela">
           <thead>
             <tr>
-              <th>Serviços Executados</th>
+              <th>${escapeHtml(tituloTabelaServicos)}</th>
               <th style="width: 55px; text-align:center">Qtd</th>
               ${
-                mostrarValores
+                cfgValores.mostrarItens
                   ? `<th style="width: 95px; text-align:right">Unitário</th><th style="width: 95px; text-align:right">Total</th>`
                   : ""
               }
@@ -229,10 +501,10 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
         <table class="os-doc-tabela">
           <thead>
             <tr>
-              <th>Peças e Produtos Utilizados</th>
+              <th>${escapeHtml(tituloTabelaProdutos)}</th>
               <th style="width: 55px; text-align:center">Qtd</th>
               ${
-                mostrarValores
+                cfgValores.mostrarItens
                   ? `<th style="width: 95px; text-align:right">Unitário</th><th style="width: 95px; text-align:right">Total</th>`
                   : ""
               }
@@ -244,8 +516,8 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
         ${blocoValores}
 
         <div class="os-doc-assinaturas">
-          <div class="os-doc-assinatura-linha">Assinatura do Técnico</div>
-          <div class="os-doc-assinatura-linha">Assinatura do Cliente / Responsável</div>
+          <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaEsq)}</div>
+          <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaDir)}</div>
         </div>
       </div>
     `;
@@ -255,7 +527,7 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
       <div class="os-folha-a4 os-folha-imagens">
         <div class="os-doc-header">
           <div>
-            <h3 class="os-doc-titulo" style="font-size: 14px">Anexo de Imagens — ${escapeHtml(dados.numeroLabel)}</h3>
+            <h3 class="os-doc-titulo" style="font-size: 14px">Anexo de Imagens — ${escapeHtml(tituloDoc)} ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</h3>
             <p class="os-doc-sub">${escapeHtml(dados.cliente_razao_social || "")} • ${escapeHtml([dados.equip_tipo, dados.equip_fabricante, dados.equip_modelo, dados.equip_numero_serie ? `S/N ${dados.equip_numero_serie}` : ""].filter(Boolean).join(" / "))}</p>
           </div>
         </div>
@@ -263,7 +535,16 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
           ${imagens
             .map((img, idx) => {
               const src = img.dataUrl || img.url || "";
-              return `<div class="os-imagem-card-print"><img src="${escapeHtml(src)}" alt="Foto ${idx + 1}" /></div>`;
+              const legenda = String(img.legenda || "").trim();
+              return `
+                <div class="os-imagem-card-print" style="display:flex;flex-direction:column;">
+                  <img src="${escapeHtml(src)}" alt="Foto ${idx + 1}" style="width:100%;flex:1;min-height:0;object-fit:contain;" />
+                  ${
+                    legenda
+                      ? `<div style="font-size:11px;color:#334155;padding:4px 6px;text-align:center;border-top:1px solid #e2e8f0;background:#f8fafc;">${escapeHtml(legenda)}</div>`
+                      : ""
+                  }
+                </div>`;
             })
             .join("")}
         </div>
@@ -274,13 +555,89 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
     container.innerHTML = blocoFolhaPrincipal + blocoImagens;
   }
 
-  function abrir({ dados, imagens = [] }) {
+  async function dispararGeracaoDocumento(gerarPdfLocal = true) {
+    if (!estadoAtual) return null;
+    const {
+      modo,
+      dados,
+      servicos,
+      produtos,
+      imagens,
+      metaRevisao,
+      nomeArquivo,
+    } = estadoAtual;
+    const ehOrcamento = modo === "orcamento";
+    const cfgValores = obterConfigValores(ehOrcamento);
+
+    persistirRevisaoLocal(metaRevisao);
+
+    const payloadDoc = {
+      os_id: dados.id || null,
+      numero_os: extrairNumeroOS(dados),
+      cliente_id: dados.cliente_id || null,
+      equipamento_id: dados.equipamento_id || null,
+      empresa_drive: dados.empresa_drive || "Trufos",
+      pasta_raiz_drive: dados.pasta_raiz_drive || "ERP",
+      tipo_documento: ehOrcamento ? "ORCAMENTO" : "OS",
+      modo,
+      revisao: metaRevisao?.revisao || "rev00",
+      assinatura_conteudo: metaRevisao?.assinatura || "",
+      nome_arquivo: `${nomeArquivo}.pdf`,
+      prazo_entrega: ehOrcamento ? obterPrazoEntrega(dados) : null,
+      validade_proposta: ehOrcamento ? obterValidadeProposta(dados) : null,
+      modo_valores: cfgValores.modoValores,
+      html_documento:
+        document.getElementById("os-preview-conteudo")?.innerHTML || "",
+      dados_os: dados,
+      servicos,
+      produtos,
+      imagens,
+    };
+
+    let retorno = null;
+    if (typeof onGerarDocumento === "function") {
+      retorno = await onGerarDocumento(payloadDoc);
+      if (retorno?.revisao) {
+        estadoAtual.revisaoForcada = formatarRevisao(retorno.revisao);
+        renderizarConteudo();
+      }
+      await onDocumentoProcessado?.(retorno, payloadDoc);
+    }
+
+    if (gerarPdfLocal) {
+      const tituloAnterior = document.title;
+      document.title = estadoAtual.nomeArquivo || nomeArquivo;
+      try {
+        window.print();
+      } finally {
+        setTimeout(() => {
+          document.title = tituloAnterior;
+        }, 500);
+      }
+    }
+
+    return retorno;
+  }
+
+  function abrir({ dados, imagens = [], modo = "os", revisao = null } = {}) {
+    const inpPrazo = document.getElementById("os-orc-prazo-entrega");
+    if (inpPrazo && !inpPrazo.value && dados?.prazo_entrega) {
+      inpPrazo.value = dados.prazo_entrega;
+    }
+
+    const selValoresOrc = document.getElementById("os-modo-valores-orcamento");
+    if (selValoresOrc && modo === "orcamento" && !estadoAtual) {
+      selValoresOrc.value = "apenas_total";
+    }
+
     estadoAtual = {
+      modo: modo === "orcamento" ? "orcamento" : "os",
+      revisaoForcada: revisao || null,
       dados: {
         ...dados,
         numeroLabel:
           document.getElementById("os-badge-numero")?.textContent?.trim() ||
-          `OS #${dados.id || ""}`,
+          `OS #${dados?.id || ""}`,
       },
       servicos: coletarLinhasTabela("tabela-servicos-os"),
       produtos: coletarLinhasTabela("tabela-produtos-os"),
@@ -312,13 +669,48 @@ export function createOSImpressao({ onEncerrarOS } = {}) {
       .getElementById("os-mostrar-valores-pdf")
       ?.addEventListener("change", renderizarConteudo);
     document
+      .getElementById("os-modo-valores-orcamento")
+      ?.addEventListener("change", renderizarConteudo);
+    document
+      .getElementById("os-orc-prazo-entrega")
+      ?.addEventListener("input", renderizarConteudo);
+
+    document
       .getElementById("btn-imprimir-pdf-os")
-      ?.addEventListener("click", () => {
-        window.print();
+      ?.addEventListener("click", async () => {
+        await dispararGeracaoDocumento(true);
       });
+
+    document
+      .getElementById("btn-enviar-email-doc")
+      ?.addEventListener("click", async () => {
+        const docGerado = await dispararGeracaoDocumento(false);
+        await onEnviarDocumento?.("email", {
+          ...estadoAtual?.dados,
+          documento: docGerado,
+          revisao: estadoAtual?.metaRevisao?.revisao || "rev00",
+          modo: estadoAtual?.modo || "os",
+          nome_arquivo: `${estadoAtual?.nomeArquivo || "documento"}.pdf`,
+        });
+      });
+
+    document
+      .getElementById("btn-enviar-whatsapp-doc")
+      ?.addEventListener("click", async () => {
+        const docGerado = await dispararGeracaoDocumento(false);
+        await onEnviarDocumento?.("whatsapp", {
+          ...estadoAtual?.dados,
+          documento: docGerado,
+          revisao: estadoAtual?.metaRevisao?.revisao || "rev00",
+          modo: estadoAtual?.modo || "os",
+          nome_arquivo: `${estadoAtual?.nomeArquivo || "documento"}.pdf`,
+        });
+      });
+
     document
       .getElementById("btn-confirmar-encerrar-os")
       ?.addEventListener("click", async () => {
+        await dispararGeracaoDocumento(false);
         fechar();
         await onEncerrarOS?.();
       });

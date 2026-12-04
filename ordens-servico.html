@@ -298,6 +298,9 @@
             <button type="button" class="tab-btn" data-target="aba-imagens">
               5 - Imagens
             </button>
+            <button type="button" class="tab-btn" data-target="aba-documentos">
+              6 - Documentos Gerados
+            </button>
           </div>
 
           <div class="os-form-content card">
@@ -684,7 +687,82 @@
                 </div>
                 <div id="os-galeria-imagens" class="os-galeria-grid"></div>
               </div>
+              <!-- Aba 6: Documentos Gerados -->
+              <div id="aba-documentos" class="tab-pane" style="display: none">
+                <div
+                  style="
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    gap: 10px;
+                    flex-wrap: wrap;
+                    margin-bottom: 14px;
+                  "
+                >
+                  <div>
+                    <h3 style="margin: 0">
+                      Documentos Gerados (OS e Orçamentos)
+                    </h3>
+                    <small style="color: #64748b">
+                      Histórico de revisões (rev00, rev01...), visualização,
+                      impressão e envios
+                    </small>
+                  </div>
+                  <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                    <button
+                      type="button"
+                      id="btn-atualizar-documentos-os"
+                      class="btn-secondary"
+                    >
+                      🔄 Atualizar Lista
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-gerar-orcamento-aba-doc"
+                      class="btn-secondary"
+                    >
+                      💼 Novo PDF de Orçamento
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-gerar-os-aba-doc"
+                      class="btn-primary"
+                    >
+                      📄 Novo PDF de OS
+                    </button>
+                  </div>
+                </div>
 
+                <div class="os-subtabela-wrap">
+                  <table class="os-subtabela">
+                    <thead>
+                      <tr>
+                        <th style="width: 110px">Tipo</th>
+                        <th style="width: 85px">Revisão</th>
+                        <th style="width: 145px">Gerado em</th>
+                        <th>Arquivo / Observação</th>
+                        <th style="width: 130px">Envios</th>
+                        <th style="width: 220px; text-align: center">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tabela-documentos-os">
+                      <tr>
+                        <td
+                          colspan="6"
+                          style="
+                            padding: 20px;
+                            text-align: center;
+                            color: #64748b;
+                          "
+                        >
+                          Salve ou abra uma OS para consultar os documentos
+                          gerados.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
               <!-- Rodapé de Ações -->
               <div class="os-form-actions">
                 <div class="os-form-actions-grupo">
@@ -695,6 +773,14 @@
                     style="display: none"
                   >
                     📋 Duplicar OS
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-orcamento-pdf-os"
+                    class="btn-secondary"
+                    style="display: none"
+                  >
+                    💼 Orçamento
                   </button>
                   <button
                     type="button"

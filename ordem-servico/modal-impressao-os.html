@@ -13,19 +13,60 @@
 
     <div class="modal-body">
       <div class="os-preview-toolbar">
-        <div class="os-preview-controles">
-          <label
+        <div
+          class="os-preview-controles"
+          style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap"
+        >
+          <span
+            id="os-controle-modo-os"
+            style="display: inline-flex; align-items: center; gap: 6px"
+          >
+            <label
+              style="
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                cursor: pointer;
+                margin-right: 4px;
+              "
+            >
+              <input type="checkbox" id="os-mostrar-valores-pdf" />
+              Exibir valores
+            </label>
+          </span>
+
+          <span
+            id="os-controle-modo-orcamento"
             style="
-              display: inline-flex;
+              display: none;
               align-items: center;
-              gap: 6px;
-              cursor: pointer;
-              margin-right: 8px;
+              gap: 8px;
+              flex-wrap: wrap;
             "
           >
-            <input type="checkbox" id="os-mostrar-valores-pdf" />
-            Exibir valores
-          </label>
+            <label for="os-modo-valores-orcamento">Valores:</label>
+            <select
+              id="os-modo-valores-orcamento"
+              class="form-control"
+              style="width: auto; padding: 6px 10px"
+            >
+              <option value="apenas_total" selected>
+                Apenas valor total da proposta
+              </option>
+              <option value="itens_e_total">
+                Valor dos itens e total da proposta
+              </option>
+            </select>
+
+            <label for="os-orc-prazo-entrega">Prazo de entrega:</label>
+            <input
+              type="text"
+              id="os-orc-prazo-entrega"
+              class="form-control"
+              placeholder="Ex: Até 5 dias úteis"
+              style="width: 150px; padding: 6px 8px"
+            />
+          </span>
 
           <label for="os-layout-imagens-select">Fotos no anexo:</label>
           <select
@@ -38,6 +79,7 @@
             <option value="destaque">1 por linha (Maior)</option>
           </select>
         </div>
+
         <span
           id="os-preview-resumo-fotos"
           style="font-size: 0.85rem; color: #475569"
@@ -52,29 +94,48 @@
         class="os-preview-footer"
         style="
           display: flex;
-          justify-content: flex-end;
+          justify-content: space-between;
+          align-items: center;
           gap: 10px;
           flex-wrap: wrap;
           margin-top: 14px;
         "
       >
-        <button
-          type="button"
-          class="btn-secondary"
-          id="btn-cancelar-preview-os"
+        <div
+          id="os-preview-acoes-envio"
+          style="display: flex; gap: 8px; flex-wrap: wrap"
         >
-          Fechar
-        </button>
-        <button type="button" class="btn-secondary" id="btn-imprimir-pdf-os">
-          🖨️ Imprimir / Salvar PDF
-        </button>
-        <button
-          type="button"
-          class="btn-primary"
-          id="btn-confirmar-encerrar-os"
-        >
-          ✅ Encerrar OS e Gerar PDF
-        </button>
+          <button type="button" class="btn-secondary" id="btn-enviar-email-doc">
+            ✉️ Enviar por E-mail
+          </button>
+          <button
+            type="button"
+            class="btn-secondary"
+            id="btn-enviar-whatsapp-doc"
+          >
+            💬 Enviar por WhatsApp
+          </button>
+        </div>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap">
+          <button
+            type="button"
+            class="btn-secondary"
+            id="btn-cancelar-preview-os"
+          >
+            Fechar
+          </button>
+          <button type="button" class="btn-secondary" id="btn-imprimir-pdf-os">
+            🖨️ Imprimir / Salvar PDF
+          </button>
+          <button
+            type="button"
+            class="btn-primary"
+            id="btn-confirmar-encerrar-os"
+          >
+            ✅ Encerrar OS e Gerar PDF
+          </button>
+        </div>
       </div>
     </div>
   </div>
