@@ -430,7 +430,7 @@ export function createOSImpressao({
         <div class="os-doc-header" style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
           <div style="display:flex;align-items:center;gap:12px;">
             <img
-              src="img/logo.png"
+              src="http://erp.trufos.com.br/img/logo.png"
               alt="Trufos"
               style="height:44px;width:auto;object-fit:contain;"
               onerror="this.style.display='none'"
