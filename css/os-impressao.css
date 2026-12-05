@@ -182,46 +182,85 @@
 .os-folha-imagens {
   page-break-before: always;
   break-before: page;
+  page-break-inside: avoid;
+  break-inside: avoid;
 }
 
 .os-imagens-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.os-imagens-grid--compacto {
-  gap: 7px;
-}
-
-.os-imagens-grid--destaque {
+  justify-items: center;
+  align-items: start;
+} /* 1 imagem por folha: até 15 cm de largura e no máximo 25 cm de altura */
+.os-imagens-grid--1 {
   grid-template-columns: 1fr;
-  gap: 12px;
+  gap: 8px;
+}
+
+/* 4 imagens/folha (grade 2x2): até 7 cm de largura e no máximo 10 cm de altura por imagem */
+.os-imagens-grid--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+/* 6 imagens/folha (grade 2x3): até 7 cm de largura e no máximo 7,5 cm de altura por imagem */
+.os-imagens-grid--6 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
 }
 
 .os-imagem-card-print {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
   border: 1px solid #cbd5e1;
   border-radius: 4px;
   padding: 4px;
   background: #fff;
+  box-sizing: border-box;
+  overflow: hidden;
   break-inside: avoid;
   page-break-inside: avoid;
 }
 
 .os-imagem-card-print img {
   display: block;
-  width: 100%;
-  height: 195px;
+  width: auto;
+  height: auto;
+  max-width: 100%;
   object-fit: contain;
   border-radius: 2px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
-.os-imagens-grid--compacto .os-imagem-card-print img {
-  height: 145px;
+.os-imagens-grid--1 .os-imagem-card-print img {
+  max-width: 15cm;
+  max-height: 25cm;
 }
 
-.os-imagens-grid--destaque .os-imagem-card-print img {
-  height: 310px;
+.os-imagens-grid--4 .os-imagem-card-print img {
+  max-width: 7cm;
+  max-height: 10cm;
+}
+
+.os-imagens-grid--6 .os-imagem-card-print img {
+  max-width: 7cm;
+  max-height: 7.5cm;
+}
+
+.os-imagem-legenda-print {
+  width: 100%;
+  font-size: 10.5px;
+  color: #334155;
+  padding: 4px 6px;
+  margin-top: 4px;
+  text-align: center;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  box-sizing: border-box;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 /* Impressão / PDF nativo */
@@ -343,5 +382,14 @@
   .os-folha-imagens {
     break-before: page;
     page-break-before: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .os-imagem-card-print,
+  .os-imagem-card-print img,
+  .os-imagem-legenda-print {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

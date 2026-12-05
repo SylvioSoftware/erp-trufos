@@ -138,14 +138,32 @@ export function createOSImpressao({
 } = {}) {
   let estadoAtual = null;
 
+  function normalizarModoLayout(estilo) {
+    if (estilo === "4_por_folha" || estilo === "compacto") {
+      return "4_por_folha";
+    }
+    if (estilo === "6_por_folha") {
+      return "6_por_folha";
+    }
+    return "1_por_folha";
+  }
+
+  function obterQuantidadePorFolha(estilo) {
+    const modoNorm = normalizarModoLayout(estilo);
+    if (modoNorm === "4_por_folha") return 4;
+    if (modoNorm === "6_por_folha") return 6;
+    return 1;
+  }
+
   function obterClasseGrid(estilo) {
-    if (estilo === "compacto") {
-      return "os-imagens-grid os-imagens-grid--compacto";
+    const modoNorm = normalizarModoLayout(estilo);
+    if (modoNorm === "4_por_folha") {
+      return "os-imagens-grid os-imagens-grid--4";
     }
-    if (estilo === "destaque") {
-      return "os-imagens-grid os-imagens-grid--destaque";
+    if (modoNorm === "6_por_folha") {
+      return "os-imagens-grid os-imagens-grid--6";
     }
-    return "os-imagens-grid";
+    return "os-imagens-grid os-imagens-grid--1";
   }
 
   function obterPrazoEntrega(dados) {
@@ -299,7 +317,7 @@ export function createOSImpressao({
 
     const { modo, dados, servicos, produtos, imagens } = estadoAtual;
     const ehOrcamento = modo === "orcamento";
-    const estilo = estiloSelect?.value || "padrao";
+    const estilo = normalizarModoLayout(estiloSelect?.value || "1_por_folha");
     const cfgValores = obterConfigValores(ehOrcamento);
 
     const metaRev = estadoAtual.revisaoForcada
@@ -522,35 +540,58 @@ export function createOSImpressao({
       </div>
     `;
 
-    const blocoImagens = imagens.length
-      ? `
-      <div class="os-folha-a4 os-folha-imagens">
-        <div class="os-doc-header">
-          <div>
-            <h3 class="os-doc-titulo" style="font-size: 14px">Anexo de Imagens — ${escapeHtml(tituloDoc)} ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</h3>
-            <p class="os-doc-sub">${escapeHtml(dados.cliente_razao_social || "")} • ${escapeHtml([dados.equip_tipo, dados.equip_fabricante, dados.equip_modelo, dados.equip_numero_serie ? `S/N ${dados.equip_numero_serie}` : ""].filter(Boolean).join(" / "))}</p>
+    const qtdPorFolha = obterQuantidadePorFolha(estilo);
+    const classeGrid = obterClasseGrid(estilo);
+    const subtituloEquip = escapeHtml(
+      [
+        dados.equip_tipo,
+        dados.equip_fabricante,
+        dados.equip_modelo,
+        dados.equip_numero_serie ? `S/N ${dados.equip_numero_serie}` : "",
+      ]
+        .filter(Boolean)
+        .join(" / "),
+    );
+
+    const gruposImagens = [];
+    for (let i = 0; i < imagens.length; i += qtdPorFolha) {
+      gruposImagens.push(imagens.slice(i, i + qtdPorFolha));
+    }
+
+    const blocoImagens = gruposImagens
+      .map((grupo, idxGrupo) => {
+        const cardsHtml = grupo
+          .map((img, idxNoGrupo) => {
+            const idxGlobal = idxGrupo * qtdPorFolha + idxNoGrupo;
+            const src = img.dataUrl || img.url || "";
+            const legenda = String(img.legenda || "").trim();
+            return `
+              <div class="os-imagem-card-print">
+                <img src="${escapeHtml(src)}" alt="Foto ${idxGlobal + 1}" />
+                ${
+                  legenda
+                    ? `<div class="os-imagem-legenda-print">${escapeHtml(legenda)}</div>`
+                    : ""
+                }
+              </div>`;
+          })
+          .join("");
+
+        return `
+          <div class="os-folha-a4 os-folha-imagens">
+            <div class="os-doc-header">
+              <div>
+                <h3 class="os-doc-titulo" style="font-size: 14px">Anexo de Imagens — ${escapeHtml(tituloDoc)} ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</h3>
+                <p class="os-doc-sub">${escapeHtml(dados.cliente_razao_social || "")}${subtituloEquip ? ` • ${subtituloEquip}` : ""}</p>
+              </div>
+            </div>
+            <div class="${classeGrid}">
+              ${cardsHtml}
+            </div>
           </div>
-        </div>
-        <div class="${obterClasseGrid(estilo)}">
-          ${imagens
-            .map((img, idx) => {
-              const src = img.dataUrl || img.url || "";
-              const legenda = String(img.legenda || "").trim();
-              return `
-                <div class="os-imagem-card-print" style="display:flex;flex-direction:column;">
-                  <img src="${escapeHtml(src)}" alt="Foto ${idx + 1}" style="width:100%;flex:1;min-height:0;object-fit:contain;" />
-                  ${
-                    legenda
-                      ? `<div style="font-size:11px;color:#334155;padding:4px 6px;text-align:center;border-top:1px solid #e2e8f0;background:#f8fafc;">${escapeHtml(legenda)}</div>`
-                      : ""
-                  }
-                </div>`;
-            })
-            .join("")}
-        </div>
-      </div>
-    `
-      : "";
+        `;
+      })
+      .join("");
 
     container.innerHTML = blocoFolhaPrincipal + blocoImagens;
   }
