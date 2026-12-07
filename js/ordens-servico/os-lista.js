@@ -223,7 +223,9 @@ export function createOSLista({ onEditarOS }) {
       document.getElementById("tabela-lista-os").innerHTML =
         `<tr><td colspan="7" style="padding:25px;text-align:center;color:#64748b">Carregando ordens de serviço...</td></tr>`;
       try {
-        const r = await fetch(endpointListar);
+        const sep = endpointListar.includes("?") ? "&" : "?";
+        const url = `${endpointListar}${sep}_t=${Date.now()}`;
+        const r = await fetch(url, { cache: "no-store" });
         const d = r.ok ? await r.json() : [];
         cacheOS = Array.isArray(d) ? d : d?.data || [];
       } catch {
