@@ -2,6 +2,8 @@
 
 import { apiGet, apiPost, apiDelete } from "../core/api.js";
 
+const contatosPorId = new Map();
+
 export function verContatos(clienteId) {
   if (!clienteId) {
     alert("ID do cliente não identificado.");
@@ -43,14 +45,35 @@ export function mascaraTelefone(input) {
 
 export async function carregarContatos(clienteId) {
   const tbody = document.getElementById("listaContatosTabela");
+  if (!tbody) return;
+
+  if (!clienteId) {
+    tbody.innerHTML =
+      '<tr><td colspan="5" style="text-align: center; padding: 15px; color: #dc2626;">Cliente inválido.</td></tr>';
+    return;
+  }
+
   tbody.innerHTML =
     '<tr><td colspan="5" style="text-align: center; padding: 15px;">Buscando contatos...</td></tr>';
 
   try {
-    const dados = await apiGet(`contatos-listar?cliente_id=${clienteId}`);
-    const lista = Array.isArray(dados) ? dados : dados.data || [];
+    const dados = await apiGet(
+      `contatos-listar?cliente_id=${encodeURIComponent(clienteId)}`,
+    );
+    const rawLista = Array.isArray(dados) ? dados : dados.data || [];
+    const lista = rawLista.filter(
+      (c) =>
+        c &&
+        c.id &&
+        (c.cliente_id === undefined ||
+          c.cliente_id === null ||
+          Number(c.cliente_id) === Number(clienteId)),
+    );
 
-    if (lista.length > 0 && lista[0].id) {
+    contatosPorId.clear();
+    lista.forEach((c) => contatosPorId.set(Number(c.id), c));
+
+    if (lista.length > 0) {
       tbody.innerHTML = lista
         .map(
           (c) => `
@@ -60,8 +83,8 @@ export async function carregarContatos(clienteId) {
             <td style="padding: 10px;">${c.telefone || "-"}</td>
             <td style="padding: 10px;">${c.email || "-"}</td>
             <td style="padding: 10px; text-align: center; white-space: nowrap;">
-              <button type="button" onclick='preencherEdicaoContato(${JSON.stringify(c)})' title="Editar" style="background: none; border: none; cursor: pointer; font-size: 16px; margin-right: 5px;">✏️</button>
-              <button type="button" onclick="excluirContato(${c.id}, ${clienteId})" title="Remover" style="background: none; border: none; cursor: pointer; font-size: 16px;">🗑️</button>
+              <button type="button" onclick="preencherEdicaoContato(${Number(c.id)})" title="Editar" style="background: none; border: none; cursor: pointer; font-size: 16px; margin-right: 5px;">✏️</button>
+              <button type="button" onclick="excluirContato(${Number(c.id)}, ${Number(clienteId)})" title="Remover" style="background: none; border: none; cursor: pointer; font-size: 16px;">🗑️</button>
             </td>
           </tr>
         `,
@@ -78,7 +101,13 @@ export async function carregarContatos(clienteId) {
   }
 }
 
-export function preencherEdicaoContato(c) {
+export function preencherEdicaoContato(contatoOrId) {
+  const c =
+    typeof contatoOrId === "object"
+      ? contatoOrId
+      : contatosPorId.get(Number(contatoOrId));
+  if (!c) return;
+
   document.getElementById("contato_id").value = c.id;
   document.getElementById("contato_nome").value = c.nome || "";
   document.getElementById("contato_departamento").value = c.departamento || "";
@@ -94,6 +123,10 @@ export async function salvarContato() {
   const contatoId = document.getElementById("contato_id").value;
   const nome = document.getElementById("contato_nome").value.trim();
 
+  if (!clienteId) {
+    alert("ID do cliente não identificado.");
+    return;
+  }
   if (!nome) {
     alert("Informe o nome do contato.");
     return;
@@ -111,7 +144,7 @@ export async function salvarContato() {
   try {
     await apiPost("contato-salvar", payload);
     limparFormularioContato();
-    carregarContatos(clienteId);
+    await carregarContatos(clienteId);
   } catch (error) {
     console.error("Erro ao salvar contato:", error);
     alert("Erro ao salvar contato.");
@@ -122,10 +155,19 @@ export async function excluirContato(id, clienteId) {
   if (!confirm("Remover este contato?")) return;
 
   try {
-    await apiDelete(`contato-excluir?id=${id}`);
-    carregarContatos(clienteId);
+    await apiDelete(`contato-excluir?id=${encodeURIComponent(id)}`);
+    await carregarContatos(clienteId);
   } catch (error) {
     console.error("Erro ao excluir contato:", error);
     alert("Erro ao remover contato.");
   }
 }
+
+window.verContatos = verContatos;
+window.fecharModalContatos = fecharModalContatos;
+window.limparFormularioContato = limparFormularioContato;
+window.mascaraTelefone = mascaraTelefone;
+window.carregarContatos = carregarContatos;
+window.preencherEdicaoContato = preencherEdicaoContato;
+window.salvarContato = salvarContato;
+window.excluirContato = excluirContato;

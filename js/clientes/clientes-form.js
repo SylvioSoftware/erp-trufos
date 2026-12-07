@@ -121,6 +121,7 @@ export async function consultarCNPJ(cnpj) {
 export async function editarCliente(id) {
   try {
     abrirModalNovoCliente();
+    document.getElementById("clienteIdEdicao").value = id;
     document.getElementById("tituloModalCliente").textContent =
       "Editar Cliente";
 
