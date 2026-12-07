@@ -2,8 +2,15 @@
 
 export const BASE_WEBHOOK_URL = "https://n8n.trufos.com.br/webhook";
 
+function withTimestamp(endpoint) {
+  const sep = endpoint.includes("?") ? "&" : "?";
+  return `${BASE_WEBHOOK_URL}/${endpoint}${sep}_t=${Date.now()}`;
+}
+
 export async function apiGet(endpoint) {
-  const response = await fetch(`${BASE_WEBHOOK_URL}/${endpoint}`);
+  const response = await fetch(withTimestamp(endpoint), {
+    cache: "no-store",
+  });
   if (!response.ok) {
     throw new Error(`Erro HTTP ${response.status} em GET ${endpoint}`);
   }
@@ -11,8 +18,9 @@ export async function apiGet(endpoint) {
 }
 
 export async function apiPost(endpoint, payload) {
-  const response = await fetch(`${BASE_WEBHOOK_URL}/${endpoint}`, {
+  const response = await fetch(withTimestamp(endpoint), {
     method: "POST",
+    cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -25,8 +33,9 @@ export async function apiPost(endpoint, payload) {
 }
 
 export async function apiDelete(endpoint) {
-  const response = await fetch(`${BASE_WEBHOOK_URL}/${endpoint}`, {
+  const response = await fetch(withTimestamp(endpoint), {
     method: "DELETE",
+    cache: "no-store",
   });
   if (!response.ok) {
     throw new Error(`Erro HTTP ${response.status} em DELETE ${endpoint}`);
