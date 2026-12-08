@@ -661,6 +661,7 @@ export function createOSForm({
     obterChaveMemoria: obterChaveMemoriaOS,
     obterContextoOS: () => {
       const p = payload();
+      const fin = financeiro?.getDados?.() || {};
       return {
         equipamento: {
           tipo: p.equip_tipo || "",
@@ -674,6 +675,8 @@ export function createOSForm({
         observacoes_internas: p.observacoes_tecnicas || "",
         defeito_constatado: p.defeito_constatado || "",
         servico_realizado: p.laudo_tecnico || "",
+        pecas: Array.isArray(fin.produtos) ? fin.produtos : [],
+        servicos: Array.isArray(fin.servicos) ? fin.servicos : [],
       };
     },
     onAplicarAprovado: ({ defeito_constatado, servico_realizado }) => {

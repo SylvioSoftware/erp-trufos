@@ -82,6 +82,18 @@ export function createModalLaudoIA({
     return modal;
   }
 
+  function definirBadgeBase(texto, estado = "info") {
+    const badge = document.getElementById("ia-modal-exemplos-badge");
+    if (!badge) return;
+    const estilos = {
+      info: "background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;",
+      sucesso: "background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;",
+      erro: "background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;",
+    };
+    badge.style.cssText = `border-radius:999px;padding:4px 10px;font-size:0.78rem;font-weight:600;white-space:nowrap;${estilos[estado] || estilos.info}`;
+    badge.textContent = texto;
+  }
+
   function definirStatus(msg, tipo = "info") {
     const box = document.getElementById("ia-modal-status");
     if (!box) return;
@@ -130,6 +142,8 @@ export function createModalLaudoIA({
       equipamento_resumo: ctx.equipamento_resumo || "",
       defeito_relatado: ctx.defeito_relatado || "",
       observacoes_internas: ctx.observacoes_internas || "",
+      pecas: Array.isArray(ctx.pecas) ? ctx.pecas : [],
+      servicos: Array.isArray(ctx.servicos) ? ctx.servicos : [],
     };
 
     if (acao === "gerar") {
@@ -170,10 +184,14 @@ export function createModalLaudoIA({
     const chkSol = document.getElementById("ia-chk-aprovado-solucao");
     const txtConst = document.getElementById("ia-modal-constatado");
     const txtSol = document.getElementById("ia-modal-solucao");
-    const badgeEx = document.getElementById("ia-modal-exemplos-badge");
 
-    if (typeof data.exemplos_utilizados === "number" && badgeEx) {
-      badgeEx.textContent = `Base: ${data.exemplos_utilizados} exemplo(s) do tipo`;
+    if (typeof data.exemplos_utilizados === "number") {
+      definirBadgeBase(
+        `Base: ${data.exemplos_utilizados} exemplo(s)`,
+        "sucesso",
+      );
+    } else {
+      definirBadgeBase("Base: concluída", "sucesso");
     }
 
     if (
@@ -192,22 +210,63 @@ export function createModalLaudoIA({
     }
   }
 
-  async function chamarEndpoint(payloadObj) {
+  async function chamarEndpoint(
+    payloadObj,
+    { timeoutMs = 90000, onTick } = {},
+  ) {
     const urlIA = resolverUrlWebhook(
       endpoints,
       "melhorarLaudoIA",
       "os-laudo-ia",
     );
     if (!urlIA) throw new Error("Endpoint de IA não configurado.");
-    const r = await fetch(urlIA, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payloadObj),
-    });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const txt = await r.text();
-    if (!txt?.trim()) return {};
-    return JSON.parse(txt);
+
+    const controller = new AbortController();
+    const inicioMs = Date.now();
+    let timerId = null;
+
+    if (typeof onTick === "function") {
+      onTick(0);
+      timerId = setInterval(() => {
+        onTick(Math.floor((Date.now() - inicioMs) / 1000));
+      }, 1000);
+    }
+
+    const timeoutId = setTimeout(() => {
+      controller.abort(new Error("Tempo limite excedido na requisição."));
+    }, timeoutMs);
+
+    try {
+      const r = await fetch(urlIA, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payloadObj),
+        signal: controller.signal,
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const txt = await r.text();
+      if (!txt?.trim()) return {};
+      return JSON.parse(txt);
+    } finally {
+      clearTimeout(timeoutId);
+      if (timerId) clearInterval(timerId);
+    }
+  }
+
+  function mensagemProgresso(acao, segundos) {
+    const rotuloAcao =
+      acao === "revisar"
+        ? "Revisando laudo com IA"
+        : acao === "aprovar"
+          ? "Registrando exemplo aprovado"
+          : "Gerando sugestão com base na OS e histórico";
+    if (segundos < 5) {
+      return `⏳ ${rotuloAcao}... (${segundos}s)`;
+    }
+    if (segundos < 20) {
+      return `⏳ ${rotuloAcao} e cruzando itens/base... (${segundos}s)`;
+    }
+    return `⏳ Aguardando resposta do modelo... (${segundos}s)`;
   }
 
   function init() {
@@ -249,18 +308,17 @@ export function createModalLaudoIA({
       document.getElementById("ia-modal-instrucao").value = "";
       document.getElementById("ia-modal-constatado").value = constatado;
       document.getElementById("ia-modal-solucao").value = servico;
-      document.getElementById("ia-modal-exemplos-badge").textContent =
-        "Base: consultando...";
 
+      definirBadgeBase("Base: consultando...", "info");
       modal.style.display = "flex";
-      definirStatus(
-        "⏳ Gerando primeira sugestão com base no histórico...",
-        "info",
-      );
+      definirStatus(mensagemProgresso("gerar", 0), "info");
 
       await rodarAcaoBotao(btnAbrir, "⏳ Gerando IA...", async () => {
         try {
-          const res = await chamarEndpoint(montarPayload("gerar"));
+          const res = await chamarEndpoint(montarPayload("gerar"), {
+            onTick: (seg) =>
+              definirStatus(mensagemProgresso("gerar", seg), "info"),
+          });
           aplicarResposta(res);
           definirStatus(
             "Sugestão gerada. Marque 'Aprovado' nos blocos prontos ou clique em 'Revisar com IA'.",
@@ -268,12 +326,12 @@ export function createModalLaudoIA({
           );
         } catch (err) {
           console.error("Erro ao gerar laudo com IA:", err);
-          document.getElementById("ia-modal-exemplos-badge").textContent =
-            "Base: indisponível";
-          definirStatus(
-            "Não foi possível obter resposta da IA agora. Você pode editar manualmente ou tentar novamente.",
-            "erro",
-          );
+          definirBadgeBase("Base: erro", "erro");
+          const detalhe =
+            err?.name === "AbortError"
+              ? "A requisição excedeu o tempo limite. Tente novamente."
+              : "Não foi possível obter resposta da IA agora. Você pode editar manualmente ou tentar novamente.";
+          definirStatus(detalhe, "erro");
         }
       });
     });
@@ -296,16 +354,26 @@ export function createModalLaudoIA({
         return;
       }
 
-      definirStatus("⏳ Enviando alterações para revisão da IA...", "info");
+      definirBadgeBase("Base: consultando...", "info");
+      definirStatus(mensagemProgresso("revisar", 0), "info");
+
       await rodarAcaoBotao(btnRevisar, "⏳ Revisando...", async () => {
         try {
-          const res = await chamarEndpoint(montarPayload("revisar"));
+          const res = await chamarEndpoint(montarPayload("revisar"), {
+            onTick: (seg) =>
+              definirStatus(mensagemProgresso("revisar", seg), "info"),
+          });
           aplicarResposta(res);
           document.getElementById("ia-modal-instrucao").value = "";
           definirStatus("Nova versão recebida da IA.", "sucesso");
         } catch (err) {
           console.error("Erro ao revisar laudo com IA:", err);
-          definirStatus("Falha ao revisar com a IA. Tente novamente.", "erro");
+          definirBadgeBase("Base: erro", "erro");
+          const detalhe =
+            err?.name === "AbortError"
+              ? "A revisão excedeu o tempo limite. Tente novamente."
+              : "Falha ao revisar com a IA. Tente novamente.";
+          definirStatus(detalhe, "erro");
         }
       });
     });
@@ -320,13 +388,24 @@ export function createModalLaudoIA({
         servico_realizado: solFinal,
       });
 
+      definirStatus(mensagemProgresso("aprovar", 0), "info");
+
       await rodarAcaoBotao(btnAprovar, "⏳ Salvando...", async () => {
         try {
-          await chamarEndpoint(montarPayload("aprovar"));
+          await chamarEndpoint(montarPayload("aprovar"), {
+            timeoutMs: 30000,
+            onTick: (seg) =>
+              definirStatus(mensagemProgresso("aprovar", seg), "info"),
+          });
+          definirBadgeBase("Base: registrada", "sucesso");
+          fecharModal();
         } catch (err) {
           console.warn("Aviso ao registrar exemplo aprovado na base:", err);
-        } finally {
-          fecharModal();
+          definirBadgeBase("Base: erro", "erro");
+          definirStatus(
+            "Laudo aplicado na OS, mas houve falha ao salvar exemplo na base. Tente aprovar novamente ou siga na OS.",
+            "erro",
+          );
         }
       });
     });
