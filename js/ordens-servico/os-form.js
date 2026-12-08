@@ -173,6 +173,13 @@ export function createOSForm({
   function payload() {
     const status = document.getElementById("os-status").value;
     const conclusaoVal = document.getElementById("os-data-conclusao").value;
+    const prazoEntrega = String(
+      document.getElementById("os-orc-prazo-entrega")?.value || "",
+    ).trim();
+    const condicaoPagamento = String(
+      document.getElementById("os-orc-condicao-pagamento")?.value || "",
+    ).trim();
+
     return {
       id: document.getElementById("os-id").value || null,
       empresa_drive: "Trufos",
@@ -191,6 +198,8 @@ export function createOSForm({
         document.getElementById("os-data-validade-orcamento").value || null,
       data_aprovacao:
         document.getElementById("os-data-aprovacao").value || null,
+      prazo_entrega: prazoEntrega || null,
+      condicao_pagamento: condicaoPagamento || "50% entrada + 50% na entrega",
       cliente_id: document.getElementById("os-cliente-id").value || null,
       cliente_razao_social: padronizarTexto(
         document.getElementById("os-razao-social").value,
@@ -258,8 +267,14 @@ export function createOSForm({
       "os-data-validade-orcamento",
       "os-data-aprovacao",
     ].forEach((id) => {
-      document.getElementById(id).value = "";
+      const el = document.getElementById(id);
+      if (el) el.value = "";
     });
+    const inpPrazo = document.getElementById("os-orc-prazo-entrega");
+    if (inpPrazo) inpPrazo.value = "";
+    const inpCond = document.getElementById("os-orc-condicao-pagamento");
+    if (inpCond) inpCond.value = "50% entrada + 50% na entrega";
+
     document.getElementById("os-cliente-prazo-validade").value = "30";
     document.getElementById("os-status").value = "ABERTA";
     document.getElementById("os-data-abertura").value = dataHoraAgora();
@@ -317,6 +332,13 @@ export function createOSForm({
     document.getElementById("os-data-aprovacao").value = duplicar
       ? ""
       : toDatetimeLocal(os.data_aprovacao);
+
+    const inpPrazo = document.getElementById("os-orc-prazo-entrega");
+    if (inpPrazo) inpPrazo.value = os.prazo_entrega || "";
+    const inpCond = document.getElementById("os-orc-condicao-pagamento");
+    if (inpCond) {
+      inpCond.value = os.condicao_pagamento || "50% entrada + 50% na entrega";
+    }
 
     if (os.prazo_validade_orcamento_dias) {
       historico?.definirPrazoCliente(os.prazo_validade_orcamento_dias);

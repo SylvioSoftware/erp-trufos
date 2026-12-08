@@ -172,6 +172,12 @@ export function createOSImpressao({
     return String(val).trim() || "A combinar";
   }
 
+  function obterCondicaoPagamento(dados) {
+    const inp = document.getElementById("os-orc-condicao-pagamento");
+    const val = inp?.value || dados?.condicao_pagamento || "";
+    return String(val).trim() || "50% entrada + 50% na entrega";
+  }
+
   function obterValidadeProposta(dados) {
     if (dados?.validade_proposta) return String(dados.validade_proposta).trim();
     if (dados?.data_validade_orcamento) {
@@ -234,6 +240,7 @@ export function createOSImpressao({
       defeito_constatado: dados.defeito_constatado || "",
       laudo_tecnico: dados.laudo_tecnico || "",
       prazo_entrega: ehOrcamento ? obterPrazoEntrega(dados) : "",
+      condicao_pagamento: ehOrcamento ? obterCondicaoPagamento(dados) : "",
       validade_proposta: ehOrcamento ? obterValidadeProposta(dados) : "",
       modo_valores: cfgValores.modoValores,
       subtotal: Number(dados.subtotal || 0),
@@ -408,6 +415,7 @@ export function createOSImpressao({
       : "Relatório Técnico de Atendimento";
 
     const prazoEntrega = obterPrazoEntrega(dados);
+    const condicaoPagamento = obterCondicaoPagamento(dados);
     const validadeProposta = obterValidadeProposta(dados);
 
     const blocoMetaTopo = ehOrcamento
@@ -415,6 +423,7 @@ export function createOSImpressao({
         <div><strong>${escapeHtml(tituloDoc)} — ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</strong></div>
         <div>Emissão: ${escapeHtml(formatarDataHora(dados.data_orcamento || dados.data_abertura))}</div>
         <div>Prazo de entrega: <strong>${escapeHtml(prazoEntrega)}</strong></div>
+        <div>Condição de pagamento: <strong>${escapeHtml(condicaoPagamento)}</strong></div>
         <div>Validade da proposta: <strong>${escapeHtml(validadeProposta)}</strong></div>
       `
       : `
@@ -442,6 +451,10 @@ export function createOSImpressao({
     const tituloAssinaturaDir = ehOrcamento
       ? "De acordo do Cliente / Aprovação"
       : "Assinatura do Cliente / Responsável";
+
+    const estiloAssinaturas = ehOrcamento
+      ? 'style="margin-top:80px;min-height:80px;break-inside:avoid;page-break-inside:avoid;"'
+      : 'style="break-inside:avoid;page-break-inside:avoid;"';
 
     const blocoFolhaPrincipal = `
       <div class="os-folha-a4 os-folha-principal">
@@ -533,7 +546,7 @@ export function createOSImpressao({
 
         ${blocoValores}
 
-        <div class="os-doc-assinaturas">
+        <div class="os-doc-assinaturas" ${estiloAssinaturas}>
           <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaEsq)}</div>
           <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaDir)}</div>
         </div>
@@ -625,6 +638,7 @@ export function createOSImpressao({
       assinatura_conteudo: metaRevisao?.assinatura || "",
       nome_arquivo: `${nomeArquivo}.pdf`,
       prazo_entrega: ehOrcamento ? obterPrazoEntrega(dados) : null,
+      condicao_pagamento: ehOrcamento ? obterCondicaoPagamento(dados) : null,
       validade_proposta: ehOrcamento ? obterValidadeProposta(dados) : null,
       modo_valores: cfgValores.modoValores,
       html_documento:
@@ -664,6 +678,12 @@ export function createOSImpressao({
     const inpPrazo = document.getElementById("os-orc-prazo-entrega");
     if (inpPrazo && !inpPrazo.value && dados?.prazo_entrega) {
       inpPrazo.value = dados.prazo_entrega;
+    }
+
+    const inpCond = document.getElementById("os-orc-condicao-pagamento");
+    if (inpCond && !inpCond.value) {
+      inpCond.value =
+        dados?.condicao_pagamento || "50% entrada + 50% na entrega";
     }
 
     const selValoresOrc = document.getElementById("os-modo-valores-orcamento");
@@ -714,6 +734,9 @@ export function createOSImpressao({
       ?.addEventListener("change", renderizarConteudo);
     document
       .getElementById("os-orc-prazo-entrega")
+      ?.addEventListener("input", renderizarConteudo);
+    document
+      .getElementById("os-orc-condicao-pagamento")
       ?.addEventListener("input", renderizarConteudo);
 
     document
