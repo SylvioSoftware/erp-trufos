@@ -130,6 +130,65 @@ function hashAssinatura(obj) {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+function obterEstilosImpressao() {
+  return `
+    <style>
+      @page {
+        size: A4 portrait;
+        margin: 12mm 12mm 16mm 12mm;
+        @bottom-right {
+          content: "Página " counter(page) " de " counter(pages);
+          font-family: Arial, Helvetica, sans-serif;
+          font-size: 9pt;
+          color: #475569;
+        }
+        @bottom-left {
+          content: "Trufos — Assistência Técnica Hospitalar";
+          font-family: Arial, Helvetica, sans-serif;
+          font-size: 8.5pt;
+          color: #64748b;
+        }
+      }
+      .os-print-table-layout {
+        width: 100%;
+        border-collapse: collapse;
+        border: none;
+      }
+      .os-print-table-layout > thead {
+        display: table-header-group;
+      }
+      .os-print-table-layout > thead > tr > td,
+      .os-print-table-layout > tbody > tr > td {
+        padding: 0;
+        border: none;
+        vertical-align: top;
+      }
+      .os-print-header-recorrente {
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+        border-bottom: 2px solid #0f172a;
+      }
+      .os-folha-a4.os-folha-imagens {
+        page-break-before: always;
+        break-before: page;
+      }
+      .os-doc-assinaturas {
+        margin-top: 22mm !important;
+        padding-top: 4px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .os-doc-box-variavel {
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+    </style>
+  `;
+}
+
 export function createOSImpressao({
   onEncerrarOS,
   onGerarDocumento,
@@ -186,9 +245,19 @@ export function createOSImpressao({
     const dias = Number(
       dados?.prazo_validade_orcamento_dias ||
         document.getElementById("os-cliente-prazo-validade")?.value ||
-        0,
+        30,
     );
-    return dias > 0 ? `${dias} dias` : "A combinar";
+    return dias > 0 ? `${dias} dias` : "30 dias";
+  }
+
+  function obterObservacoesOrcamento(dados) {
+    const el = document.getElementById("os-orc-observacoes");
+    const val =
+      el?.value ??
+      dados?.observacoes_orcamento ??
+      dados?.observacoes_proposta ??
+      "";
+    return String(val).trim();
   }
 
   function obterConfigValores(ehOrcamento) {
@@ -242,6 +311,7 @@ export function createOSImpressao({
       prazo_entrega: ehOrcamento ? obterPrazoEntrega(dados) : "",
       condicao_pagamento: ehOrcamento ? obterCondicaoPagamento(dados) : "",
       validade_proposta: ehOrcamento ? obterValidadeProposta(dados) : "",
+      observacoes_orcamento: ehOrcamento ? obterObservacoesOrcamento(dados) : "",
       modo_valores: cfgValores.modoValores,
       subtotal: Number(dados.subtotal || 0),
       desconto: Number(dados.desconto || 0),
@@ -313,6 +383,12 @@ export function createOSImpressao({
     }
     if (boxModoOS) {
       boxModoOS.style.display = ehOrcamento ? "none" : "inline-flex";
+    }
+    const boxModoOrcValores = document.getElementById(
+      "os-controle-modo-orcamento-valores",
+    );
+    if (boxModoOrcValores) {
+      boxModoOrcValores.style.display = ehOrcamento ? "inline-flex" : "none";
     }
   }
 
@@ -417,14 +493,12 @@ export function createOSImpressao({
     const prazoEntrega = obterPrazoEntrega(dados);
     const condicaoPagamento = obterCondicaoPagamento(dados);
     const validadeProposta = obterValidadeProposta(dados);
+    const observacoesOrc = obterObservacoesOrcamento(dados);
 
     const blocoMetaTopo = ehOrcamento
       ? `
         <div><strong>${escapeHtml(tituloDoc)} — ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</strong></div>
         <div>Emissão: ${escapeHtml(formatarDataHora(dados.data_orcamento || dados.data_abertura))}</div>
-        <div>Prazo de entrega: <strong>${escapeHtml(prazoEntrega)}</strong></div>
-        <div>Condição de pagamento: <strong>${escapeHtml(condicaoPagamento)}</strong></div>
-        <div>Validade da proposta: <strong>${escapeHtml(validadeProposta)}</strong></div>
       `
       : `
         <div><strong>${escapeHtml(tituloDoc)} — ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</strong></div>
@@ -432,6 +506,49 @@ export function createOSImpressao({
         <div>Abertura: ${escapeHtml(formatarDataHora(dados.data_abertura))}</div>
         <div>Término: ${escapeHtml(formatarDataHora(dados.data_conclusao))}</div>
       `;
+
+    const cabecalhoRecorrente = `
+      <div class="os-doc-header os-print-header-recorrente" style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img
+            src="http://erp.trufos.com.br/img/logo.png"
+            alt="Trufos"
+            style="height:44px;width:auto;object-fit:contain;"
+            onerror="this.style.display='none'"
+          />
+          <div>
+            <h2 class="os-doc-titulo" style="margin:0">${escapeHtml(tituloDoc)} — Trufos</h2>
+            <p class="os-doc-sub" style="margin:0">${escapeHtml(subtituloDoc)}</p>
+          </div>
+        </div>
+        <div class="os-doc-meta">
+          ${blocoMetaTopo}
+        </div>
+      </div>
+    `;
+
+    const blocoCondicoesOrcamento = !ehOrcamento
+      ? ""
+      : `
+        <div class="os-doc-box os-doc-box-variavel" style="margin-top: 8px; margin-bottom: 8px;">
+          <div class="os-doc-box-titulo">Condições Comerciais</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px 24px;font-size:0.92em;">
+            <div><strong>Prazo de entrega:</strong> ${escapeHtml(prazoEntrega)}</div>
+            <div><strong>Condição de pagamento:</strong> ${escapeHtml(condicaoPagamento)}</div>
+            <div><strong>Validade da proposta:</strong> ${escapeHtml(validadeProposta)}</div>
+          </div>
+        </div>
+      `;
+
+    const blocoObservacoesOrcamento =
+      !ehOrcamento || !observacoesOrc
+        ? ""
+        : `
+          <div class="os-doc-box os-doc-box-variavel" style="margin-top: 8px; margin-bottom: 8px;">
+            <div class="os-doc-box-titulo">Observações</div>
+            <div class="os-doc-texto-bloco" style="white-space: pre-line; height: auto; min-height: 0; overflow: visible;">${escapeHtml(observacoesOrc)}</div>
+          </div>
+        `;
 
     const tituloBlocoLaudo = ehOrcamento
       ? "Diagnóstico e Escopo Proposto"
@@ -452,104 +569,82 @@ export function createOSImpressao({
       ? "De acordo do Cliente / Aprovação"
       : "Assinatura do Cliente / Responsável";
 
-    const estiloAssinaturas = ehOrcamento
-      ? 'style="margin-top:80px;min-height:80px;break-inside:avoid;page-break-inside:avoid;"'
-      : 'style="break-inside:avoid;page-break-inside:avoid;"';
-
-    const blocoFolhaPrincipal = `
-      <div class="os-folha-a4 os-folha-principal">
-        <div class="os-doc-header" style="display:flex;align-items:center;justify-content:space-between;gap:14px;">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <img
-              src="http://erp.trufos.com.br/img/logo.png"
-              alt="Trufos"
-              style="height:44px;width:auto;object-fit:contain;"
-              onerror="this.style.display='none'"
-            />
-            <div>
-              <h2 class="os-doc-titulo" style="margin:0">${escapeHtml(tituloDoc)} — Trufos</h2>
-              <p class="os-doc-sub" style="margin:0">${escapeHtml(subtituloDoc)}</p>
-            </div>
-          </div>
-          <div class="os-doc-meta">
-            ${blocoMetaTopo}
-          </div>
+    const blocoCorpoPrincipal = `
+      <div class="os-doc-grid-2">
+        <div class="os-doc-box">
+          <div class="os-doc-box-titulo">Cliente</div>
+          <div class="os-doc-linha"><strong>Razão Social:</strong> ${escapeHtml(dados.cliente_razao_social || "—")}</div>
+          <div class="os-doc-linha"><strong>CNPJ/CPF:</strong> ${escapeHtml(dados.cliente_cnpj_cpf || "—")}</div>
+          <div class="os-doc-linha"><strong>Telefone:</strong> ${escapeHtml(dados.cliente_telefone || "—")}</div>
+          <div class="os-doc-linha"><strong>Endereço:</strong> ${escapeHtml(dados.cliente_endereco || "—")}</div>
+          <div class="os-doc-linha"><strong>Cidade/UF:</strong> ${escapeHtml(dados.cliente_cidade_uf || "—")}</div>
         </div>
 
-        <div class="os-doc-grid-2">
-          <div class="os-doc-box">
-            <div class="os-doc-box-titulo">Cliente</div>
-            <div class="os-doc-linha"><strong>Razão Social:</strong> ${escapeHtml(dados.cliente_razao_social || "—")}</div>
-            <div class="os-doc-linha"><strong>CNPJ/CPF:</strong> ${escapeHtml(dados.cliente_cnpj_cpf || "—")}</div>
-            <div class="os-doc-linha"><strong>Telefone:</strong> ${escapeHtml(dados.cliente_telefone || "—")}</div>
-            <div class="os-doc-linha"><strong>Endereço:</strong> ${escapeHtml(dados.cliente_endereco || "—")}</div>
-            <div class="os-doc-linha"><strong>Cidade/UF:</strong> ${escapeHtml(dados.cliente_cidade_uf || "—")}</div>
-          </div>
-
-          <div class="os-doc-box">
-            <div class="os-doc-box-titulo">Equipamento</div>
-            <div class="os-doc-linha"><strong>Tipo:</strong> ${escapeHtml(dados.equip_tipo || "—")}</div>
-            <div class="os-doc-linha"><strong>Marca / Modelo:</strong> ${escapeHtml([dados.equip_fabricante, dados.equip_modelo].filter(Boolean).join(" ") || "—")}</div>
-            <div class="os-doc-linha"><strong>Nº de Série:</strong> ${escapeHtml(dados.equip_numero_serie || "—")}</div>
-            <div class="os-doc-linha"><strong>Patrimônio / TAG:</strong> ${escapeHtml(dados.equip_patrimonio || "—")}</div>
-            <div class="os-doc-linha"><strong>Recepção:</strong> ${escapeHtml(dados.aspecto_aparencia || "—")}</div>
-          </div>
+        <div class="os-doc-box">
+          <div class="os-doc-box-titulo">Equipamento</div>
+          <div class="os-doc-linha"><strong>Tipo:</strong> ${escapeHtml(dados.equip_tipo || "—")}</div>
+          <div class="os-doc-linha"><strong>Marca / Modelo:</strong> ${escapeHtml([dados.equip_fabricante, dados.equip_modelo].filter(Boolean).join(" ") || "—")}</div>
+          <div class="os-doc-linha"><strong>Nº de Série:</strong> ${escapeHtml(dados.equip_numero_serie || "—")}</div>
+          <div class="os-doc-linha"><strong>Patrimônio / TAG:</strong> ${escapeHtml(dados.equip_patrimonio || "—")}</div>
+          <div class="os-doc-linha"><strong>Recepção:</strong> ${escapeHtml(dados.aspecto_aparencia || "—")}</div>
         </div>
+      </div>
 
-        <div class="os-doc-box" style="margin-bottom: 8px">
-          <div class="os-doc-box-titulo">${escapeHtml(tituloBlocoLaudo)}</div>
-          <div class="os-doc-laudo-grid">
-            <div class="os-doc-linha">
-              <strong>Defeito Relatado:</strong>
-              <div class="os-doc-texto-bloco">${escapeHtml(dados.descricao_defeito || "—")}</div>
-            </div>
-            <div class="os-doc-linha">
-              <strong>Defeito Constatado:</strong>
-              <div class="os-doc-texto-bloco">${escapeHtml(dados.defeito_constatado || "—")}</div>
-            </div>
-            <div class="os-doc-linha os-doc-laudo-full">
-              <strong>${escapeHtml(rotuloServico)}</strong>
-              <div class="os-doc-texto-bloco">${escapeHtml(dados.laudo_tecnico || "—")}</div>
-            </div>
+      <div class="os-doc-box" style="margin-bottom: 8px">
+        <div class="os-doc-box-titulo">${escapeHtml(tituloBlocoLaudo)}</div>
+        <div class="os-doc-laudo-grid">
+          <div class="os-doc-linha">
+            <strong>Defeito Relatado:</strong>
+            <div class="os-doc-texto-bloco">${escapeHtml(dados.descricao_defeito || "—")}</div>
+          </div>
+          <div class="os-doc-linha">
+            <strong>Defeito Constatado:</strong>
+            <div class="os-doc-texto-bloco">${escapeHtml(dados.defeito_constatado || "—")}</div>
+          </div>
+          <div class="os-doc-linha os-doc-laudo-full">
+            <strong>${escapeHtml(rotuloServico)}</strong>
+            <div class="os-doc-texto-bloco">${escapeHtml(dados.laudo_tecnico || "—")}</div>
           </div>
         </div>
+      </div>
 
-        <table class="os-doc-tabela">
-          <thead>
-            <tr>
-              <th>${escapeHtml(tituloTabelaServicos)}</th>
-              <th style="width: 55px; text-align:center">Qtd</th>
-              ${
-                cfgValores.mostrarItens
-                  ? `<th style="width: 95px; text-align:right">Unitário</th><th style="width: 95px; text-align:right">Total</th>`
-                  : ""
-              }
-            </tr>
-          </thead>
-          <tbody>${linhasServicos}</tbody>
-        </table>
+      <table class="os-doc-tabela">
+        <thead>
+          <tr>
+            <th>${escapeHtml(tituloTabelaServicos)}</th>
+            <th style="width: 55px; text-align:center">Qtd</th>
+            ${
+              cfgValores.mostrarItens
+                ? `<th style="width: 95px; text-align:right">Unitário</th><th style="width: 95px; text-align:right">Total</th>`
+                : ""
+            }
+          </tr>
+        </thead>
+        <tbody>${linhasServicos}</tbody>
+      </table>
 
-        <table class="os-doc-tabela">
-          <thead>
-            <tr>
-              <th>${escapeHtml(tituloTabelaProdutos)}</th>
-              <th style="width: 55px; text-align:center">Qtd</th>
-              ${
-                cfgValores.mostrarItens
-                  ? `<th style="width: 95px; text-align:right">Unitário</th><th style="width: 95px; text-align:right">Total</th>`
-                  : ""
-              }
-            </tr>
-          </thead>
-          <tbody>${linhasProdutos}</tbody>
-        </table>
+      <table class="os-doc-tabela">
+        <thead>
+          <tr>
+            <th>${escapeHtml(tituloTabelaProdutos)}</th>
+            <th style="width: 55px; text-align:center">Qtd</th>
+            ${
+              cfgValores.mostrarItens
+                ? `<th style="width: 95px; text-align:right">Unitário</th><th style="width: 95px; text-align:right">Total</th>`
+                : ""
+            }
+          </tr>
+        </thead>
+        <tbody>${linhasProdutos}</tbody>
+      </table>
 
-        ${blocoValores}
+      ${blocoValores}
+      ${blocoCondicoesOrcamento}
+      ${blocoObservacoesOrcamento}
 
-        <div class="os-doc-assinaturas" ${estiloAssinaturas}>
-          <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaEsq)}</div>
-          <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaDir)}</div>
-        </div>
+      <div class="os-doc-assinaturas">
+        <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaEsq)}</div>
+        <div class="os-doc-assinatura-linha">${escapeHtml(tituloAssinaturaDir)}</div>
       </div>
     `;
 
@@ -592,11 +687,8 @@ export function createOSImpressao({
 
         return `
           <div class="os-folha-a4 os-folha-imagens">
-            <div class="os-doc-header">
-              <div>
-                <h3 class="os-doc-titulo" style="font-size: 14px">Anexo de Imagens — ${escapeHtml(tituloDoc)} ${escapeHtml(dados.numeroLabel)} (${escapeHtml(metaRev.revisao)})</h3>
-                <p class="os-doc-sub">${escapeHtml(dados.cliente_razao_social || "")}${subtituloEquip ? ` • ${subtituloEquip}` : ""}</p>
-              </div>
+            <div style="margin-bottom: 8px;">
+              <h3 class="os-doc-titulo" style="font-size: 13px; margin: 0;">Anexo de Imagens — ${escapeHtml(dados.cliente_razao_social || "")}${subtituloEquip ? ` • ${subtituloEquip}` : ""}</h3>
             </div>
             <div class="${classeGrid}">
               ${cardsHtml}
@@ -606,7 +698,26 @@ export function createOSImpressao({
       })
       .join("");
 
-    container.innerHTML = blocoFolhaPrincipal + blocoImagens;
+    container.innerHTML = `
+      ${obterEstilosImpressao()}
+      <div class="os-folha-a4 os-folha-principal">
+        <table class="os-print-table-layout">
+          <thead>
+            <tr>
+              <td>${cabecalhoRecorrente}</td>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                ${blocoCorpoPrincipal}
+                ${blocoImagens}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    `;
   }
 
   async function dispararGeracaoDocumento(gerarPdfLocal = true) {
@@ -640,6 +751,7 @@ export function createOSImpressao({
       prazo_entrega: ehOrcamento ? obterPrazoEntrega(dados) : null,
       condicao_pagamento: ehOrcamento ? obterCondicaoPagamento(dados) : null,
       validade_proposta: ehOrcamento ? obterValidadeProposta(dados) : null,
+      observacoes_orcamento: ehOrcamento ? obterObservacoesOrcamento(dados) : null,
       modo_valores: cfgValores.modoValores,
       html_documento:
         document.getElementById("os-preview-conteudo")?.innerHTML || "",
@@ -684,6 +796,15 @@ export function createOSImpressao({
     if (inpCond && !inpCond.value) {
       inpCond.value =
         dados?.condicao_pagamento || "50% entrada + 50% na entrega";
+    }
+
+    const txtObs = document.getElementById("os-orc-observacoes");
+    if (txtObs) {
+      const obsSalva =
+        dados?.observacoes_orcamento ?? dados?.observacoes_proposta ?? "";
+      if (!txtObs.value && obsSalva) {
+        txtObs.value = obsSalva;
+      }
     }
 
     const selValoresOrc = document.getElementById("os-modo-valores-orcamento");
@@ -737,6 +858,9 @@ export function createOSImpressao({
       ?.addEventListener("input", renderizarConteudo);
     document
       .getElementById("os-orc-condicao-pagamento")
+      ?.addEventListener("input", renderizarConteudo);
+    document
+      .getElementById("os-orc-observacoes")
       ?.addEventListener("input", renderizarConteudo);
 
     document

@@ -12,80 +12,127 @@
     </div>
 
     <div class="modal-body">
-      <div class="os-preview-toolbar">
+      <div
+        class="os-preview-toolbar"
+        style="display: flex; flex-direction: column; gap: 10px"
+      >
+        <!-- Linha 1: Valores e Fotos -->
         <div
-          class="os-preview-controles"
-          style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap"
+          class="os-preview-linha-1"
+          style="
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+          "
         >
-          <span
-            id="os-controle-modo-os"
-            style="display: inline-flex; align-items: center; gap: 6px"
-          >
-            <label
-              style="
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                cursor: pointer;
-                margin-right: 4px;
-              "
-            >
-              <input type="checkbox" id="os-mostrar-valores-pdf" />
-              Exibir valores
-            </label>
-          </span>
-
-          <span
-            id="os-controle-modo-orcamento"
+          <div
             style="
-              display: none;
+              display: flex;
               align-items: center;
-              gap: 8px;
+              gap: 10px;
               flex-wrap: wrap;
             "
           >
-            <label for="os-modo-valores-orcamento">Valores:</label>
+            <span
+              id="os-controle-modo-os"
+              style="display: inline-flex; align-items: center; gap: 6px"
+            >
+              <label
+                style="
+                  display: inline-flex;
+                  align-items: center;
+                  gap: 6px;
+                  cursor: pointer;
+                  margin-right: 4px;
+                "
+              >
+                <input type="checkbox" id="os-mostrar-valores-pdf" />
+                Exibir valores
+              </label>
+            </span>
+
+            <span
+              id="os-controle-modo-orcamento-valores"
+              style="
+                display: none;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+              "
+            >
+              <label for="os-modo-valores-orcamento">Valores:</label>
+              <select
+                id="os-modo-valores-orcamento"
+                class="form-control"
+                style="width: auto; padding: 6px 10px"
+              >
+                <option value="apenas_total" selected>
+                  Apenas valor total da proposta
+                </option>
+                <option value="itens_e_total">
+                  Valor dos itens e total da proposta
+                </option>
+              </select>
+            </span>
+
+            <label for="os-layout-imagens-select">Fotos no anexo:</label>
             <select
-              id="os-modo-valores-orcamento"
+              id="os-layout-imagens-select"
               class="form-control"
               style="width: auto; padding: 6px 10px"
             >
-              <option value="apenas_total" selected>
-                Apenas valor total da proposta
-              </option>
-              <option value="itens_e_total">
-                Valor dos itens e total da proposta
-              </option>
+              <option value="1_por_folha" selected>1 imagem por folha</option>
+              <option value="4_por_folha">4 imagens/folha</option>
+              <option value="6_por_folha">6 imagens/folha</option>
             </select>
+          </div>
 
-            <label for="os-orc-prazo-entrega">Prazo de entrega:</label>
-            <input
-              type="text"
-              id="os-orc-prazo-entrega"
-              class="form-control"
-              placeholder="Ex: Até 5 dias úteis"
-              style="width: 150px; padding: 6px 8px"
-            />
-          </span>
-
-          <label for="os-layout-imagens-select">Fotos no anexo:</label>
-          <select
-            id="os-layout-imagens-select"
-            class="form-control"
-            style="width: auto; padding: 6px 10px"
+          <span
+            id="os-preview-resumo-fotos"
+            style="font-size: 0.85rem; color: #475569"
           >
-            <option value="1_por_folha" selected>1 imagem por folha</option>
-            <option value="4_por_folha">4 imagens/folha</option>
-            <option value="6_por_folha">6 imagens/folha</option>
-          </select>
+            0 fotos anexadas
+          </span>
         </div>
 
-        <span
-          id="os-preview-resumo-fotos"
-          style="font-size: 0.85rem; color: #475569"
+        <!-- Linha 2: Prazo de entrega e Condição de pagamento (orçamento) -->
+        <div
+          id="os-controle-modo-orcamento"
+          style="
+            display: none;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            padding-top: 8px;
+            border-top: 1px dashed #cbd5e1;
+          "
         >
-          0 fotos anexadas
-        </span>
+          <label for="os-orc-prazo-entrega">Prazo de entrega:</label>
+          <input
+            type="text"
+            id="os-orc-prazo-entrega"
+            class="form-control"
+            placeholder="Ex: Até 5 dias úteis"
+            style="width: 170px; padding: 6px 8px"
+          />
+
+          <label for="os-orc-condicao-pagamento">Condição de pagamento:</label>
+          <input
+            type="text"
+            id="os-orc-condicao-pagamento"
+            class="form-control"
+            value="50% entrada + 50% na entrega"
+            placeholder="Ex.: 50% entrada + 50% na entrega"
+            style="
+              flex: 1;
+              min-width: 240px;
+              max-width: 340px;
+              padding: 6px 8px;
+            "
+          />
+        </div>
       </div>
 
       <div id="os-preview-conteudo" class="os-preview-folhas"></div>
