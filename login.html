@@ -22,9 +22,16 @@
         id="codigoInput"
         class="input-code"
         maxlength="6"
+        inputmode="numeric"
+        autocomplete="one-time-code"
         placeholder="------"
       />
-      <button onclick="validarCodigo()" class="btn-entrar">
+      <button
+        type="button"
+        id="btnEntrar"
+        onclick="validarCodigo()"
+        class="btn-entrar"
+      >
         Entrar no Sistema
       </button>
 
@@ -32,7 +39,9 @@
     </div>
 
     <script>
-      const WEBHOOK_URL = "https://n8n.trufos.com.br/webhook/erp-gerar-codigo";
+      const GERAR_URL = "https://n8n.trufos.com.br/webhook/erp-gerar-codigo";
+      const VALIDAR_URL =
+        "https://n8n.trufos.com.br/webhook/erp-validar-codigo";
       const TOKEN_KEY = "trufos_erp_auth";
 
       window.addEventListener("DOMContentLoaded", () => {
@@ -45,8 +54,9 @@
         statusEl.innerText = "A solicitar código via WhatsApp...";
 
         try {
-          const response = await fetch(WEBHOOK_URL, {
+          const response = await fetch(GERAR_URL, {
             method: "POST",
+            cache: "no-store",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ acao: "gerar_codigo" }),
           });
@@ -64,21 +74,59 @@
         }
       }
 
-      function validarCodigo() {
-        const digitado = document.getElementById("codigoInput").value.trim();
+      async function validarCodigo() {
+        const inputEl = document.getElementById("codigoInput");
+        const statusEl = document.getElementById("statusEnvio");
+        const btnEl = document.getElementById("btnEntrar");
+        const digitado = inputEl.value.replace(/\D/g, "").trim();
 
         if (digitado.length !== 6) {
           alert("Por favor, digite o código completo de 6 dígitos.");
           return;
         }
 
-        const sessao = {
-          authenticated: true,
-          expiresAt: new Date().getTime() + 24 * 60 * 60 * 1000,
-        };
+        btnEl.disabled = true;
+        statusEl.style.color = "#334155";
+        statusEl.innerText = "Validando código no servidor...";
 
-        localStorage.setItem(TOKEN_KEY, JSON.stringify(sessao));
-        window.location.href = "index.html";
+        try {
+          const response = await fetch(VALIDAR_URL, {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ codigo: digitado }),
+          });
+
+          const data = await response.json().catch(() => ({}));
+
+          if (!response.ok || !data.ok || !data.sessionToken) {
+            localStorage.removeItem(TOKEN_KEY);
+            statusEl.style.color = "red";
+            statusEl.innerText =
+              data.message || "Código inválido, expirado ou já utilizado.";
+            btnEl.disabled = false;
+            return;
+          }
+
+          const expiresAt =
+            Number(data.expiresAt) || Date.now() + 12 * 60 * 60 * 1000;
+
+          localStorage.setItem(
+            TOKEN_KEY,
+            JSON.stringify({
+              authenticated: true,
+              token: data.sessionToken,
+              expiresAt,
+            }),
+          );
+
+          window.location.href = "index.html";
+        } catch (error) {
+          console.error("Erro na validação:", error);
+          statusEl.style.color = "red";
+          statusEl.innerText = "Erro de conexão ao validar código.";
+          btnEl.disabled = false;
+        }
       }
     </script>
   </body>

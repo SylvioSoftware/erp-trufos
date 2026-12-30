@@ -2,26 +2,39 @@
 
 const TOKEN_KEY = "trufos_erp_auth";
 
-function verificarAutenticacao() {
+function obterSessaoERP() {
   const authData = localStorage.getItem(TOKEN_KEY);
-
-  if (!authData) {
-    redirecionarParaLogin();
-    return;
-  }
+  if (!authData) return null;
 
   try {
     const session = JSON.parse(authData);
-    const agora = new Date().getTime();
-
-    if (agora > session.expiresAt) {
-      localStorage.removeItem(TOKEN_KEY);
-      redirecionarParaLogin();
+    const expiresAt = Number(session?.expiresAt || 0);
+    if (
+      session?.authenticated !== true ||
+      typeof session?.token !== "string" ||
+      session.token.length < 16 ||
+      !expiresAt ||
+      Date.now() > expiresAt
+    ) {
+      return null;
     }
-  } catch (e) {
+    return session;
+  } catch {
+    return null;
+  }
+}
+
+function verificarAutenticacao() {
+  const session = obterSessaoERP();
+  if (!session) {
     localStorage.removeItem(TOKEN_KEY);
     redirecionarParaLogin();
   }
+}
+
+function encerrarSessaoERP() {
+  localStorage.removeItem(TOKEN_KEY);
+  redirecionarParaLogin();
 }
 
 function redirecionarParaLogin() {
@@ -29,5 +42,8 @@ function redirecionarParaLogin() {
     window.location.href = "login.html";
   }
 }
+
+window.obterSessaoERP = obterSessaoERP;
+window.encerrarSessaoERP = encerrarSessaoERP;
 
 verificarAutenticacao();

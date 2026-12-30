@@ -13,7 +13,6 @@
     else if (path.includes("configuracoes")) paginaAtual = "configuracoes";
 
     const sidebarHTML = `
-      <!-- Botão Hamburger Mobile flutuante -->
       <button class="mobile-menu-btn" aria-label="Abrir Menu"><i>☰</i></button>
       <div class="sidebar-overlay"></div>
 
@@ -47,6 +46,9 @@
           <a href="configuracoes.html" class="menu-item ${paginaAtual === "configuracoes" ? "active" : ""}">
             ⚙️ <span class="menu-text">Configurações</span>
           </a>
+          <a href="#" id="btn-sair-erp" class="menu-item" style="margin-top: auto;">
+            🚪 <span class="menu-text">Sair</span>
+          </a>
         </div>
 
         <button class="sidebar-toggle"><i>≡</i></button>
@@ -61,9 +63,10 @@
     const overlay = document.querySelector(".sidebar-overlay");
     const mainContent = document.querySelector(".main-content");
     const textos = sidebar.querySelectorAll(".menu-text");
+    const logoutBtn = document.getElementById("btn-sair-erp");
 
     function aplicarEstado(recolhido) {
-      if (window.innerWidth <= 768) return; // No mobile o comportamento é via classe open
+      if (window.innerWidth <= 768) return;
       if (recolhido) {
         sidebar.classList.add("collapsed", "recolhida");
         sidebar.style.width = "70px";
@@ -79,11 +82,9 @@
       }
     }
 
-    // Restaura o estado salvo no desktop
     const estaRecolhido = localStorage.getItem("sidebar_collapsed") === "true";
     aplicarEstado(estaRecolhido);
 
-    // Botão de recolher (Desktop)
     toggleBtn.addEventListener("click", (e) => {
       e.preventDefault();
       const novoEstado = !sidebar.classList.contains("collapsed");
@@ -91,7 +92,6 @@
       localStorage.setItem("sidebar_collapsed", novoEstado);
     });
 
-    // Abrir/Fechar no Mobile
     function toggleMobileMenu() {
       sidebar.classList.toggle("mobile-open");
       if (overlay) overlay.classList.toggle("active");
@@ -107,6 +107,18 @@
     if (overlay) {
       overlay.addEventListener("click", () => {
         toggleMobileMenu();
+      });
+    }
+
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        if (typeof window.encerrarSessaoERP === "function") {
+          window.encerrarSessaoERP();
+        } else {
+          localStorage.removeItem("trufos_erp_auth");
+          window.location.href = "login.html";
+        }
       });
     }
   }
