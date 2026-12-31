@@ -1,5 +1,32 @@
 import { createComboBusca, normalizarTextoBusca } from "./combobox-busca.js";
 
+const PERIODICIDADES_VALIDAS = new Set([
+  "SEM_CONTRATO",
+  "MENSAL",
+  "BIMESTRAL",
+  "TRIMESTRAL",
+  "QUADRIMESTRAL",
+  "SEMESTRAL",
+  "ANUAL",
+]);
+
+function normalizarPeriodicidade(valor) {
+  const raw = String(valor || "")
+    .trim()
+    .toUpperCase();
+  if (PERIODICIDADES_VALIDAS.has(raw)) return raw;
+  const mapaDias = {
+    30: "MENSAL",
+    60: "BIMESTRAL",
+    90: "TRIMESTRAL",
+    120: "QUADRIMESTRAL",
+    180: "SEMESTRAL",
+    365: "ANUAL",
+  };
+  const digits = raw.replace(/\D/g, "");
+  return mapaDias[digits] || "SEM_CONTRATO";
+}
+
 export function createModalParque({
   webhookBase,
   getState,
@@ -26,6 +53,26 @@ export function createModalParque({
     const nomeModelo = modelo.nome || "-";
     const ht = formatarHT(modelo.horas_tecnicas_media);
     resumoEl.textContent = `Tipo: ${nomeTipo} | Marca: ${nomeMarca} | Modelo: ${nomeModelo} | HT Médio: ${ht}`;
+  }
+
+  function aplicarDefaultPeriodicidadeCliente(clienteId) {
+    const sel = document.getElementById("periodicidade_manutencao");
+    const dica = document.getElementById("dicaDefaultCliente");
+    if (!sel) return;
+
+    const { clientesCache } = getState();
+    const cli = (clientesCache || []).find(
+      (c) => String(c.id) === String(clienteId),
+    );
+    const prazoCliente = cli?.prazo_manutencao;
+    const sugerida = normalizarPeriodicidade(prazoCliente);
+
+    sel.value = sugerida;
+    if (dica) {
+      dica.textContent = prazoCliente
+        ? `Default herdado do cliente (${prazoCliente}) — ajuste se necessário.`
+        : "Cliente sem prazo padrão; usando Sem contrato.";
+    }
   }
 
   function buscarDuplicataLocal({
@@ -68,6 +115,8 @@ export function createModalParque({
     comboCliente?.setValorPorId("");
     comboModelo?.setValorPorId("");
     atualizarResumoModelo("");
+    const sel = document.getElementById("periodicidade_manutencao");
+    if (sel) sel.value = "SEM_CONTRATO";
     document.getElementById("modalParque").style.display = "flex";
   }
 
@@ -82,6 +131,10 @@ export function createModalParque({
     comboCliente?.setValorPorId(item.cliente_id || "");
     comboModelo?.setValorPorId(item.modelo_id || "");
     atualizarResumoModelo(item.modelo_id || "");
+    const sel = document.getElementById("periodicidade_manutencao");
+    if (sel) {
+      sel.value = normalizarPeriodicidade(item.periodicidade_manutencao);
+    }
     document.getElementById("numero_serie").value = item.numero_serie || "";
     document.getElementById("patrimonio_tag").value = item.patrimonio_tag || "";
     document.getElementById("observacoes").value = item.observacoes || "";
@@ -100,6 +153,9 @@ export function createModalParque({
     const idEdicao = document.getElementById("parqueIdEdicao").value || null;
     const clienteId = parseInt(document.getElementById("cliente_id").value, 10);
     const modeloId = parseInt(document.getElementById("modelo_id").value, 10);
+    const periodicidade = normalizarPeriodicidade(
+      document.getElementById("periodicidade_manutencao")?.value,
+    );
     const numeroSerie = document.getElementById("numero_serie").value.trim();
     const patrimonioTag = document
       .getElementById("patrimonio_tag")
@@ -146,6 +202,7 @@ export function createModalParque({
       id: idFinal,
       cliente_id: clienteId,
       modelo_id: modeloId,
+      periodicidade_manutencao: periodicidade,
       numero_serie: numeroSerie,
       patrimonio_tag: patrimonioTag,
       observacoes,
@@ -192,6 +249,12 @@ export function createModalParque({
             searchText: `${c.nome_fantasia || ""} ${c.razao_social || ""} ${c.cnpj_cpf || ""}`,
           };
         });
+      },
+      onSelect: (item) => {
+        const isNovo = !document.getElementById("parqueIdEdicao")?.value;
+        if (isNovo && item?.id) {
+          aplicarDefaultPeriodicidadeCliente(item.id);
+        }
       },
     });
 
