@@ -3,6 +3,16 @@ import { createModalModelos } from "./modal-modelos.js";
 
 const WEBHOOK_BASE = "https://n8n.trufos.com.br/webhook";
 
+const PERIODICIDADE_LABELS = {
+  SEM_CONTRATO: "Sem contrato",
+  MENSAL: "Mensal",
+  BIMESTRAL: "Bimestral",
+  TRIMESTRAL: "Trimestral",
+  QUADRIMESTRAL: "4 meses",
+  SEMESTRAL: "Semestral",
+  ANUAL: "Anual",
+};
+
 let clientesCache = [];
 let tiposCache = [];
 let marcasCache = [];
@@ -77,6 +87,13 @@ function formatarHT(valor) {
   const num = Number(valor);
   if (Number.isNaN(num)) return "-";
   return `${num.toFixed(1).replace(".", ",")}h`;
+}
+
+function formatarPeriodicidade(item) {
+  const chave = String(
+    item?.periodicidade_manutencao || "SEM_CONTRATO",
+  ).toUpperCase();
+  return PERIODICIDADE_LABELS[chave] || chave;
 }
 
 function obterNomeCliente(item) {
@@ -157,7 +174,7 @@ function renderizarTabelaParque() {
   if (itensValidos.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" style="text-align: center; padding: 20px; color: #64748b;">
+        <td colspan="7" style="text-align: center; padding: 20px; color: #64748b;">
           Nenhum equipamento cadastrado no parque instalado.
         </td>
       </tr>
@@ -176,12 +193,13 @@ function renderizarTabelaParque() {
       ? obterNomeMarca(modeloObj)
       : item.marca_nome || "-";
     const modeloNome = item.modelo_nome || modeloObj?.nome || "-";
+    const periodicidadeLabel = formatarPeriodicidade(item);
     const htFormatado = formatarHT(
       item.horas_tecnicas_media ?? modeloObj?.horas_tecnicas_media,
     );
 
     const textoBusca =
-      `${clienteNome} ${tipoNome} ${marcaNome} ${modeloNome} ${item.numero_serie || ""} ${item.patrimonio_tag || ""}`.toLowerCase();
+      `${clienteNome} ${tipoNome} ${marcaNome} ${modeloNome} ${periodicidadeLabel} ${item.numero_serie || ""} ${item.patrimonio_tag || ""}`.toLowerCase();
 
     const tr = document.createElement("tr");
     tr.setAttribute("data-busca", textoBusca);
@@ -193,6 +211,7 @@ function renderizarTabelaParque() {
       </td>
       <td>${escapeHtml(item.numero_serie || "-")}</td>
       <td>${escapeHtml(item.patrimonio_tag || "-")}</td>
+      <td>${escapeHtml(periodicidadeLabel)}</td>
       <td><strong>${escapeHtml(htFormatado)}</strong></td>
       <td style="text-align: center;">
         <button
@@ -215,7 +234,6 @@ function renderizarTabelaParque() {
   });
 }
 
-// --- EXPOSIÇÃO GLOBAL PARA ATRIBUTOS ONCLICK DO HTML ---
 window.abrirModalNovoParque = () => modalParqueApi?.abrirNovo();
 window.fecharModalParque = () => modalParqueApi?.fechar();
 window.editarParque = (id) => modalParqueApi?.abrirEdicao(id);

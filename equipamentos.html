@@ -51,9 +51,6 @@
     </style>
   </head>
   <body>
-    <!-- O menu lateral será inserido automaticamente aqui pelo JS -->
-
-    <!-- CONTEÚDO PRINCIPAL (Apenas o que muda em cada tela!) -->
     <main class="main-content">
       <header class="header-erp">
         <div class="header-text-erp">
@@ -119,6 +116,7 @@
               <th>Equipamento (Tipo / Marca / Modelo)</th>
               <th>Nº de Série</th>
               <th>Patrimônio / TAG</th>
+              <th>Periodicidade</th>
               <th>⏱️ Tempo Médio (HT)</th>
               <th style="width: 150px; text-align: center">Ações</th>
             </tr>
@@ -126,7 +124,7 @@
           <tbody id="listaEquipamentosTabela">
             <tr>
               <td
-                colspan="6"
+                colspan="7"
                 style="text-align: center; padding: 20px; color: #64748b"
               >
                 Carregando parque instalado...
@@ -194,6 +192,33 @@
               "
             >
               Tipo: - | Marca: - | Modelo: - | HT Médio: -
+            </small>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 15px">
+            <label class="form-label" for="periodicidade_manutencao">
+              Periodicidade de Preventiva
+            </label>
+            <select id="periodicidade_manutencao" class="form-input">
+              <option value="SEM_CONTRATO">Sem contrato</option>
+              <option value="MENSAL">Mensal (30 dias)</option>
+              <option value="BIMESTRAL">Bimestral (60 dias)</option>
+              <option value="TRIMESTRAL">Trimestral (90 dias)</option>
+              <option value="QUADRIMESTRAL">4 meses (120 dias)</option>
+              <option value="SEMESTRAL">Semestral (180 dias)</option>
+              <option value="ANUAL">Anual (365 dias)</option>
+            </select>
+            <small
+              id="dicaDefaultCliente"
+              style="
+                display: block;
+                margin-top: 4px;
+                color: #64748b;
+                font-size: 0.78rem;
+              "
+            >
+              Sugestão inicial herdada do cadastro do cliente (pode ajustar por
+              equipamento).
             </small>
           </div>
 
@@ -330,7 +355,6 @@
             margin-bottom: 20px;
           "
         >
-          <!-- 1º: Novo Tipo -->
           <div
             style="
               background: #f8fafc;
@@ -368,7 +392,6 @@
             </div>
           </div>
 
-          <!-- 2º: Nova Marca -->
           <div
             style="
               background: #f8fafc;
@@ -407,7 +430,6 @@
           </div>
         </div>
 
-        <!-- 3º: Modelo -->
         <form
           id="formModelo"
           onsubmit="salvarModelo(event)"
@@ -585,7 +607,6 @@
       </div>
     </div>
 
-    <!-- Scripts -->
     <script type="module" src="js/equipamentos/equipamentos-main.js"></script>
     <script src="js/core/sidebar.js"></script>
   </body>

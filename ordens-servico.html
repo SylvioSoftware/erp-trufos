@@ -75,7 +75,6 @@
       <!-- VISÃO 1: LISTA -->
       <section id="os-view-lista" class="os-container" style="display: block">
         <div class="card os-filtros-card">
-          <!-- Linha 1: Busca ampla + Botão Nova OS -->
           <div class="os-filtros-linha-1">
             <input
               type="text"
@@ -93,7 +92,6 @@
             </button>
           </div>
 
-          <!-- Linha 2: Período (De / Até) + Status + Ordenação -->
           <div class="os-filtros-linha-2">
             <div class="os-filtro-datas">
               <span class="os-filtro-label">De:</span>
@@ -140,7 +138,6 @@
           </div>
         </div>
 
-        <!-- Tabela -->
         <div class="card os-tabela-card">
           <div class="os-tabela-scroll">
             <table class="os-tabela">
@@ -189,7 +186,6 @@
           </div>
         </div>
 
-        <!-- Caixas de Resumo -->
         <div id="os-resumo-badges" class="os-resumo-badges">
           <div
             data-filtro-chip="PENDENTES"
@@ -219,7 +215,6 @@
 
       <!-- VISÃO 2: FORMULÁRIO -->
       <section id="os-view-form" class="os-container" style="display: none">
-        <!-- Barra superior do formulário -->
         <div class="card os-form-topbar">
           <div class="os-form-topbar-esq">
             <button
@@ -242,6 +237,19 @@
           </div>
 
           <div class="os-form-topbar-dir">
+            <div class="os-topbar-campo">
+              <label for="os-tipo">Tipo de OS</label>
+              <select id="os-tipo" class="form-control">
+                <option value="CORRETIVA" selected>Corretiva</option>
+                <option value="PREVENTIVA">Preventiva</option>
+                <option value="QUALIFICACAO_TERMICA">
+                  Qualificação Térmica
+                </option>
+                <option value="CALIBRACAO">Calibração</option>
+                <option value="INSTALACAO">Instalação</option>
+              </select>
+            </div>
+
             <div class="os-topbar-campo">
               <label for="os-status">Status da OS</label>
               <select id="os-status" class="form-control">
@@ -276,7 +284,6 @@
           </div>
         </div>
 
-        <!-- Layout Wizard: Abas Laterais + Conteúdo -->
         <div class="os-wizard-layout">
           <div class="os-tabs">
             <button
@@ -385,7 +392,7 @@
                 </div>
               </div>
 
-              <!-- Aba 2: Equipamento (Vitrine + Ações de Modal) -->
+              <!-- Aba 2: Equipamento -->
               <div id="aba-equipamento" class="tab-pane" style="display: none">
                 <div
                   style="
@@ -426,7 +433,6 @@
                   </div>
                 </div>
 
-                <!-- Campos ocultos / técnicos mantidos para payload e compatibilidade -->
                 <input type="hidden" id="os-equipamento-id" />
                 <input type="hidden" id="os-equip-tipo" />
                 <input type="hidden" id="os-equip-fabricante" />
@@ -434,7 +440,6 @@
                 <input type="hidden" id="os-equip-serie" />
                 <input type="hidden" id="os-equip-patrimonio" />
 
-                <!-- Vitrine do Equipamento -->
                 <div id="os-equipamento-vitrine" class="os-equip-vitrine">
                   <div class="os-equip-vitrine-vazio">
                     Nenhum equipamento selecionado para esta OS. Use
@@ -687,6 +692,7 @@
                 </div>
                 <div id="os-galeria-imagens" class="os-galeria-grid"></div>
               </div>
+
               <!-- Aba 6: Documentos Gerados -->
               <div id="aba-documentos" class="tab-pane" style="display: none">
                 <div
@@ -763,6 +769,7 @@
                   </table>
                 </div>
               </div>
+
               <!-- Rodapé de Ações -->
               <div class="os-form-actions">
                 <div class="os-form-actions-grupo">
@@ -810,7 +817,7 @@
       </section>
     </main>
 
-    <!-- Modal de Cadastro / Edição de Equipamento na OS (com rastreabilidade e deduplicação) -->
+    <!-- Modal de Cadastro / Edição de Equipamento na OS -->
     <div
       id="modal-form-equipamento-os"
       class="modal-overlay"
@@ -1005,7 +1012,6 @@
       </div>
     </div>
 
-    <!-- Slots onde os modais em ordem-servico/*.html serão carregados -->
     <div id="slot-modal-cliente"></div>
     <div id="slot-modal-contatos"></div>
     <div id="slot-modal-equipamento"></div>

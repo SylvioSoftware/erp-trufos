@@ -118,6 +118,7 @@ export function createOSForm({
     return {
       isNova: !dados.id || duplicada,
       duplicada,
+      tipo_os: dados.tipo_os || "CORRETIVA",
       status: dados.status || "ABERTA",
       datas: CAMPOS_DATA_MONITORADOS.reduce((acc, { campo }) => {
         acc[campo] = dados[campo] || "";
@@ -171,6 +172,7 @@ export function createOSForm({
   });
 
   function payload() {
+    const tipo_os = document.getElementById("os-tipo")?.value || "CORRETIVA";
     const status = document.getElementById("os-status").value;
     const conclusaoVal = document.getElementById("os-data-conclusao").value;
     const prazoEntrega = String(
@@ -184,6 +186,7 @@ export function createOSForm({
       id: document.getElementById("os-id").value || null,
       empresa_drive: "Trufos",
       pasta_raiz_drive: "ERP",
+      tipo_os,
       status,
       data_abertura:
         document.getElementById("os-data-abertura").value || dataHoraAgora(),
@@ -276,6 +279,8 @@ export function createOSForm({
     if (inpCond) inpCond.value = "50% entrada + 50% na entrega";
 
     document.getElementById("os-cliente-prazo-validade").value = "30";
+    const selTipo = document.getElementById("os-tipo");
+    if (selTipo) selTipo.value = "CORRETIVA";
     document.getElementById("os-status").value = "ABERTA";
     document.getElementById("os-data-abertura").value = dataHoraAgora();
 
@@ -288,7 +293,10 @@ export function createOSForm({
     const btnOrc = document.getElementById("btn-orcamento-pdf-os");
     if (btnOrc) btnOrc.style.display = "none";
 
-    estadoInicial = capturarSnapshot({ id: null, status: "ABERTA" }, false);
+    estadoInicial = capturarSnapshot(
+      { id: null, tipo_os: "CORRETIVA", status: "ABERTA" },
+      false,
+    );
     financeiro.setItens([], [], 0, 0);
     midia.limpar();
     documentos.limpar();
@@ -308,6 +316,8 @@ export function createOSForm({
       const btnOrc = document.getElementById("btn-orcamento-pdf-os");
       if (btnOrc) btnOrc.style.display = "inline-flex";
     }
+    const selTipo = document.getElementById("os-tipo");
+    if (selTipo) selTipo.value = os.tipo_os || "CORRETIVA";
     document.getElementById("os-status").value = duplicar
       ? "ABERTA"
       : os.status || "ABERTA";
@@ -413,6 +423,7 @@ export function createOSForm({
     estadoInicial = capturarSnapshot(
       {
         id: duplicar ? null : os.id,
+        tipo_os: os.tipo_os || "CORRETIVA",
         status: duplicar ? "ABERTA" : os.status || "ABERTA",
         data_agendada: document.getElementById("os-data-agendada").value,
         data_inicio_servico: document.getElementById("os-data-inicio-servico")
@@ -500,8 +511,8 @@ export function createOSForm({
         ...baseCtx,
         tipo: "SISTEMA_DATA",
         descricao: snap.duplicada
-          ? `OS criada por duplicação (Status: ${dadosSalvos.status}, Abertura: ${formatarValorDataLog(dadosSalvos.data_abertura)}).`
-          : `OS aberta em ${formatarValorDataLog(dadosSalvos.data_abertura)} com status ${dadosSalvos.status}.`,
+          ? `OS criada por duplicação (Tipo: ${dadosSalvos.tipo_os}, Status: ${dadosSalvos.status}, Abertura: ${formatarValorDataLog(dadosSalvos.data_abertura)}).`
+          : `OS aberta em ${formatarValorDataLog(dadosSalvos.data_abertura)} (Tipo: ${dadosSalvos.tipo_os}, Status: ${dadosSalvos.status}).`,
       });
     } else if (snap.status !== dadosSalvos.status) {
       eventos.push({
@@ -604,6 +615,7 @@ export function createOSForm({
       estadoInicial = capturarSnapshot(
         {
           id: idFinal,
+          tipo_os: dados.tipo_os,
           status: dados.status,
           data_agendada: document.getElementById("os-data-agendada").value,
           data_inicio_servico: document.getElementById("os-data-inicio-servico")
