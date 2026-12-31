@@ -24,6 +24,37 @@ function obterSessaoERP() {
   }
 }
 
+function obterTokenERP() {
+  const session = obterSessaoERP();
+  return session?.token ? String(session.token).trim() : "";
+}
+
+function montarHeadersAuthERP(headersExtras = {}) {
+  const headers = { ...headersExtras };
+  const token = obterTokenERP();
+  if (token) {
+    headers["Authorization"] = token.startsWith("Bearer ")
+      ? token
+      : `Bearer ${token}`;
+    headers["x-token"] = token;
+  }
+  return headers;
+}
+
+async function fetchAutenticadoERP(url, options = {}) {
+  const headers = montarHeadersAuthERP(options.headers || {});
+  const resp = await fetch(url, {
+    ...options,
+    headers,
+    credentials: options.credentials ?? "include",
+  });
+
+  if (resp.status === 401) {
+    encerrarSessaoERP();
+  }
+  return resp;
+}
+
 function verificarAutenticacao() {
   const session = obterSessaoERP();
   if (!session) {
@@ -44,6 +75,9 @@ function redirecionarParaLogin() {
 }
 
 window.obterSessaoERP = obterSessaoERP;
+window.obterTokenERP = obterTokenERP;
+window.montarHeadersAuthERP = montarHeadersAuthERP;
+window.fetchAutenticadoERP = fetchAutenticadoERP;
 window.encerrarSessaoERP = encerrarSessaoERP;
 
 verificarAutenticacao();

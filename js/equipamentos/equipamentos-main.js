@@ -128,9 +128,29 @@ function obterModeloPorId(modeloId) {
   return modelosCache.find((m) => String(m.id) === String(modeloId)) || null;
 }
 
+function montarHeadersAuth() {
+  if (typeof window.montarHeadersAuthERP === "function") {
+    return window.montarHeadersAuthERP();
+  }
+  const token = window.obterTokenERP?.() || "";
+  return token
+    ? {
+        Authorization: token.startsWith("Bearer ") ? token : `Bearer ${token}`,
+        "x-token": token,
+      }
+    : {};
+}
+
 async function fetchJsonSafe(url, fallback = []) {
   try {
-    const resp = await fetch(url);
+    const resp =
+      typeof window.fetchAutenticadoERP === "function"
+        ? await window.fetchAutenticadoERP(url)
+        : await fetch(url, {
+            headers: montarHeadersAuth(),
+            credentials: "include",
+          });
+    if (resp.status === 401) return fallback;
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const text = await resp.text();
     if (!text) return fallback;
@@ -246,13 +266,17 @@ window.excluirParque = async function (id) {
     return;
 
   try {
-    const resp = await fetch(
-      `${WEBHOOK_BASE}/parque-instalado-excluir?id=${id}`,
-      {
-        method: "DELETE",
-      },
-    );
+    const url = `${WEBHOOK_BASE}/parque-instalado-excluir?id=${id}`;
+    const resp =
+      typeof window.fetchAutenticadoERP === "function"
+        ? await window.fetchAutenticadoERP(url, { method: "DELETE" })
+        : await fetch(url, {
+            method: "DELETE",
+            headers: montarHeadersAuth(),
+            credentials: "include",
+          });
 
+    if (resp.status === 401) return;
     if (!resp.ok) {
       alert("Erro ao excluir equipamento.");
       return;
