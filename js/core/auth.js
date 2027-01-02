@@ -46,7 +46,7 @@ async function fetchAutenticadoERP(url, options = {}) {
   const resp = await fetch(url, {
     ...options,
     headers,
-    credentials: options.credentials ?? "include",
+    credentials: options.credentials ?? "omit",
   });
 
   if (resp.status === 401) {
